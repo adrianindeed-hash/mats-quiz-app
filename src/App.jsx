@@ -1,18 +1,23 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  MATS_METADATA,
   MATS_MODULES,
+  MATS_METADATA,
   DEFAULT_ENABLED_MODULES,
   DEFAULT_MODULE_WEIGHTS,
+  EXAM_CONFIG,
+  ATS_UNITS,
 } from './data/modules.js';
 import { QUESTION_BANK } from './data/index.js';
 import {
   shuffleArray,
-  normalizeWeightsTo100,
   distributeEqually,
   filterQuestionPool,
   computeAllocation,
+  computeExamAnalytics,
   exportQuestionBankJson,
+  rebalanceWeightsOnChange,
+  rebalanceWeightsOnToggle,
+  ensureBalancedWeights,
 } from './utils/quiz.js';
 import { useTheme } from './hooks/useTheme.js';
 import { usePwaInstall } from './hooks/usePwaInstall.js';
@@ -20,15 +25,20 @@ import Header from './components/Header.jsx';
 import InstallModal from './components/InstallModal.jsx';
 import ConfigScreen from './components/ConfigScreen.jsx';
 import QuizScreen from './components/QuizScreen.jsx';
+import ExamScreen from './components/ExamScreen.jsx';
 import ResultsScreen from './components/ResultsScreen.jsx';
+import AdminDashboard from './components/AdminDashboard.jsx';
 
 const CONFIG_STORAGE_KEY = 'ats-sword:config:v1';
+const PARTICIPANT_STORAGE_KEY = 'ats-sword:participant:v1';
+const LOCAL_EXAM_HISTORY_KEY = 'ats-sword:local-exam-history:v1';
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
+const VALID_UNIT_IDS = new Set(ATS_UNITS.map((u) => u.id));
 
 function loadSavedConfig() {
   const defaults = {
     enabledModules: DEFAULT_ENABLED_MODULES,
-    moduleWeights: DEFAULT_MODULE_WEIGHTS,
+    moduleWeights: ensureBalancedWeights(MODULE_IDS, DEFAULT_ENABLED_MODULES, DEFAULT_MODULE_WEIGHTS),
     selectedDifficulty: 'ALL',
     onlyAmendment2026: false,
     sessionSize: 20,
@@ -38,9 +48,14 @@ function loadSavedConfig() {
     const raw = window.localStorage.getItem(CONFIG_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const enabled = { ...DEFAULT_ENABLED_MODULES, ...(parsed.enabledModules || {}) };
+    const weights = ensureBalancedWeights(MODULE_IDS, enabled, {
+      ...DEFAULT_MODULE_WEIGHTS,
+      ...(parsed.moduleWeights || {}),
+    });
     return {
-      enabledModules: { ...DEFAULT_ENABLED_MODULES, ...(parsed.enabledModules || {}) },
-      moduleWeights: { ...DEFAULT_MODULE_WEIGHTS, ...(parsed.moduleWeights || {}) },
+      enabledModules: enabled,
+      moduleWeights: weights,
       selectedDifficulty: parsed.selectedDifficulty || 'ALL',
       onlyAmendment2026: Boolean(parsed.onlyAmendment2026),
       sessionSize: Number(parsed.sessionSize) || 20,
@@ -51,17 +66,49 @@ function loadSavedConfig() {
   }
 }
 
+function loadSavedParticipant() {
+  const defaults = { name: '', unit: '' };
+  try {
+    const raw = window.localStorage.getItem(PARTICIPANT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      name: typeof parsed.name === 'string' ? parsed.name.slice(0, 80) : '',
+      unit: VALID_UNIT_IDS.has(parsed.unit) ? parsed.unit : '',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function appendLocalExamBackup(payload) {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_EXAM_HISTORY_KEY);
+    const existing = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(existing) ? existing : [];
+    const next = [{ ...payload, savedLocallyAt: new Date().toISOString() }, ...list].slice(0, 20);
+    window.localStorage.setItem(LOCAL_EXAM_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export default function App() {
   const { darkMode, toggleTheme } = useTheme();
   const { isInstalled, isOfflineReady, showInstallModal, handleInstallClick, closeInstallModal } =
     usePwaInstall();
 
+  const [homeMode, setHomeMode] = useState('exam'); // 'exam' | 'practice'
+  const [participant, setParticipant] = useState(loadSavedParticipant);
+  const [examError, setExamError] = useState('');
+
   const [config, setConfig] = useState(loadSavedConfig);
   const [configError, setConfigError] = useState('');
-  const [screen, setScreen] = useState('welcome'); // 'welcome' | 'quiz' | 'results'
+  const [screen, setScreen] = useState('welcome'); // 'welcome' | 'quiz' | 'exam' | 'results' | 'admin'
+  const [quizMode, setQuizMode] = useState('practice'); // 'exam' | 'practice'
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
-  // Active quiz session state
+  // Active session state
   const [sessionKey, setSessionKey] = useState(0);
   const [activeQuestions, setActiveQuestions] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -71,7 +118,14 @@ export default function App() {
   const [answerHistory, setAnswerHistory] = useState([]);
   const [finalElapsedSeconds, setFinalElapsedSeconds] = useState(0);
 
+  // Cloud save state for Exam Mode
+  const [saveStatus, setSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
+  const [saveError, setSaveError] = useState('');
+  const [savedRecordId, setSavedRecordId] = useState('');
+
   const elapsedRef = useRef(0);
+  const examStartedAtRef = useRef(0);
+  const lastExamPayloadRef = useRef(null);
 
   useEffect(() => {
     try {
@@ -80,6 +134,14 @@ export default function App() {
       // Ignore storage errors
     }
   }, [config]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PARTICIPANT_STORAGE_KEY, JSON.stringify(participant));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [participant]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -105,13 +167,41 @@ export default function App() {
     ]
   );
 
-  const launchPreparedQuiz = useCallback((items) => {
+  const submitExamResult = useCallback(async (payload) => {
+    setSaveStatus('saving');
+    setSaveError('');
+    try {
+      const res = await fetch('/api/exam-results', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveStatus('error');
+        setSaveError(data.error || `Gagal menyimpan (HTTP ${res.status})`);
+        return;
+      }
+      setSaveStatus('saved');
+      setSavedRecordId(data.id || '');
+    } catch {
+      setSaveStatus('error');
+      setSaveError('Offline / server tidak terjangkau (tersimpan lokal)');
+    }
+  }, []);
+
+  const launchPreparedSession = useCallback((items, mode) => {
     const prepared = shuffleArray(items).map((q) => ({
       ...q,
       shuffledOptions: shuffleArray(q.options),
     }));
     elapsedRef.current = 0;
+    examStartedAtRef.current = performance.now();
+    lastExamPayloadRef.current = null;
     setFinalElapsedSeconds(0);
+    setSaveStatus('idle');
+    setSaveError('');
+    setSavedRecordId('');
     setSessionKey((k) => k + 1);
     setActiveQuestions(prepared);
     setCurrentIndex(0);
@@ -120,8 +210,25 @@ export default function App() {
     setScore(0);
     setAnswerHistory([]);
     setShowExitConfirm(false);
-    setScreen('quiz');
+    setQuizMode(mode);
+    setScreen(mode === 'exam' ? 'exam' : 'quiz');
   }, []);
+
+  const handleStartExam = useCallback(() => {
+    const trimmedName = participant.name.trim();
+    if (trimmedName.length < 2) {
+      setExamError('Masukkan nama lengkap minimal 2 karakter sebelum memulai ujian.');
+      return;
+    }
+    if (!VALID_UNIT_IDS.has(participant.unit)) {
+      setExamError('Pilih unit dinas terlebih dahulu (TWR, APP, atau ACC).');
+      return;
+    }
+
+    setExamError('');
+    const selected = shuffleArray(QUESTION_BANK).slice(0, EXAM_CONFIG.totalQuestions);
+    launchPreparedSession(selected, 'exam');
+  }, [participant.name, participant.unit, launchPreparedSession]);
 
   const handleStartQuiz = useCallback(() => {
     if (allocationPreview.activeModules.length === 0) {
@@ -149,19 +256,24 @@ export default function App() {
         compiled = compiled.concat(shuffleArray(pool).slice(0, target));
       }
     }
-    launchPreparedQuiz(compiled);
-  }, [allocationPreview, config.selectedDifficulty, config.onlyAmendment2026, launchPreparedQuiz]);
+    launchPreparedSession(compiled, 'practice');
+  }, [
+    allocationPreview,
+    config.selectedDifficulty,
+    config.onlyAmendment2026,
+    launchPreparedSession,
+  ]);
 
   const handleRetakeMissed = useCallback(() => {
     const missedIds = new Set(answerHistory.filter((r) => !r.isCorrect).map((r) => r.questionId));
     const missedQuestions = QUESTION_BANK.filter((q) => missedIds.has(q.id));
     if (missedQuestions.length > 0) {
-      launchPreparedQuiz(missedQuestions);
+      launchPreparedSession(missedQuestions, 'practice');
     }
-  }, [answerHistory, launchPreparedQuiz]);
+  }, [answerHistory, launchPreparedSession]);
 
-  const handleSelectAnswer = useCallback(
-    (optIdx) => {
+  const handleSelectPracticeAnswer = useCallback(
+    (optIdx, timeSpentMs = 0) => {
       if (isAnswered) return;
       const currentQ = activeQuestions[currentIndex];
       if (!currentQ) return;
@@ -187,6 +299,8 @@ export default function App() {
           selectedText: chosen.text,
           correctText: correctOpt.text,
           isCorrect: chosen.isCorrect,
+          timedOut: false,
+          timeSpentMs: Math.max(0, Number(timeSpentMs) || 0),
           explanation: currentQ.explanation,
         },
       ]);
@@ -194,7 +308,7 @@ export default function App() {
     [isAnswered, activeQuestions, currentIndex]
   );
 
-  const handleNextQuestion = useCallback(() => {
+  const handleNextPracticeQuestion = useCallback(() => {
     if (currentIndex + 1 < activeQuestions.length) {
       setCurrentIndex((prev) => prev + 1);
       setSelectedOption(null);
@@ -205,17 +319,76 @@ export default function App() {
     }
   }, [currentIndex, activeQuestions.length]);
 
+  const handleRecordExamAnswer = useCallback(
+    (entry) => {
+      const nextHistory = [...answerHistory, entry];
+      const nextScore = entry.isCorrect ? score + 1 : score;
+
+      setAnswerHistory(nextHistory);
+      setScore(nextScore);
+
+      if (currentIndex + 1 < activeQuestions.length) {
+        setCurrentIndex((prev) => prev + 1);
+      } else {
+        const elapsedSecs = Number(
+          ((performance.now() - examStartedAtRef.current) / 1000).toFixed(1)
+        );
+        const analytics = computeExamAnalytics(
+          nextHistory,
+          MATS_MODULES,
+          EXAM_CONFIG.passingScorePct
+        );
+        const payload = {
+          name: participant.name.trim(),
+          unit: participant.unit,
+          totalQuestions: analytics.totalQuestions,
+          score: analytics.correctCount,
+          timedOutCount: analytics.timedOutCount,
+          elapsedSeconds: elapsedSecs,
+          avgTimeMs: analytics.avgTimeMs,
+          avgAnsweredTimeMs: analytics.avgAnsweredTimeMs,
+          moduleBreakdown: analytics.moduleBreakdown,
+          weakestModules: analytics.weakestModules,
+          answers: nextHistory,
+        };
+
+        lastExamPayloadRef.current = payload;
+        appendLocalExamBackup(payload);
+        setFinalElapsedSeconds(elapsedSecs);
+        setScreen('results');
+        submitExamResult(payload);
+      }
+    },
+    [answerHistory, score, currentIndex, activeQuestions.length, participant, submitExamResult]
+  );
+
+  const handleRetrySave = useCallback(() => {
+    if (lastExamPayloadRef.current) {
+      submitExamResult(lastExamPayloadRef.current);
+    }
+  }, [submitExamResult]);
+
   const handleLogoClick = useCallback(() => {
-    if (screen === 'quiz') {
+    if (screen === 'quiz' || screen === 'exam') {
       setShowExitConfirm(true);
     } else {
       setScreen('welcome');
     }
   }, [screen]);
 
+  const handleOpenAdmin = useCallback(() => {
+    if (screen === 'quiz' || screen === 'exam') {
+      setShowExitConfirm(true);
+    } else {
+      setScreen('admin');
+    }
+  }, [screen]);
+
   const handleExportJson = useCallback(() => {
     exportQuestionBankJson(QUESTION_BANK, MATS_METADATA);
   }, []);
+
+  const isExamActive = screen === 'exam';
 
   return (
     <div className="min-h-screen transition-colors duration-300 font-sans selection:bg-sky-500 selection:text-white bg-[#f8fafc] text-slate-800 dark:bg-[#14171c] dark:text-zinc-200">
@@ -227,6 +400,7 @@ export default function App() {
         isOfflineReady={isOfflineReady}
         onInstallClick={handleInstallClick}
         onExportJson={handleExportJson}
+        onOpenAdmin={handleOpenAdmin}
         onLogoClick={handleLogoClick}
       />
 
@@ -252,11 +426,12 @@ export default function App() {
               id="exit-dialog-title"
               className="text-base font-bold text-slate-900 dark:text-zinc-100"
             >
-              Exit active assessment?
+              {isExamActive ? 'Exit active MATS exam?' : 'Exit active assessment?'}
             </h2>
             <p className="mt-2 text-sm text-slate-600 dark:text-zinc-400">
-              Your progress on question {currentIndex + 1} of {activeQuestions.length} will be
-              discarded.
+              {isExamActive
+                ? `Unfinished exam progress on question ${currentIndex + 1} of ${activeQuestions.length} will be discarded and not saved.`
+                : `Your progress on question ${currentIndex + 1} of ${activeQuestions.length} will be discarded.`}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button
@@ -264,7 +439,7 @@ export default function App() {
                 onClick={() => setShowExitConfirm(false)}
                 className="px-4 py-2 rounded-xl border text-xs font-semibold bg-white border-slate-300 text-slate-700 hover:bg-slate-50 dark:bg-[#21262f] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
               >
-                Continue Quiz
+                {isExamActive ? 'Continue Exam' : 'Continue Quiz'}
               </button>
               <button
                 type="button"
@@ -274,7 +449,7 @@ export default function App() {
                 }}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
               >
-                Exit Session
+                {isExamActive ? 'Exit Exam' : 'Exit Session'}
               </button>
             </div>
           </div>
@@ -285,6 +460,19 @@ export default function App() {
         {screen === 'welcome' && (
           <ConfigScreen
             totalBankCount={QUESTION_BANK.length}
+            homeMode={homeMode}
+            onSelectHomeMode={(nextMode) => {
+              setExamError('');
+              setConfigError('');
+              setHomeMode(nextMode);
+            }}
+            participant={participant}
+            onUpdateParticipant={(patch) => {
+              setExamError('');
+              setParticipant((prev) => ({ ...prev, ...patch }));
+            }}
+            examError={examError}
+            onStartExam={handleStartExam}
             enabledModules={config.enabledModules}
             moduleWeights={config.moduleWeights}
             selectedDifficulty={config.selectedDifficulty}
@@ -295,30 +483,35 @@ export default function App() {
             configError={configError}
             onToggleModule={(id) => {
               setConfigError('');
-              setConfig((prev) => ({
-                ...prev,
-                enabledModules: { ...prev.enabledModules, [id]: !prev.enabledModules[id] },
-              }));
+              setConfig((prev) => {
+                const nextEnabled = { ...prev.enabledModules, [id]: !prev.enabledModules[id] };
+                return {
+                  ...prev,
+                  enabledModules: nextEnabled,
+                  moduleWeights: rebalanceWeightsOnToggle(
+                    MODULE_IDS,
+                    nextEnabled,
+                    prev.moduleWeights,
+                    id
+                  ),
+                };
+              });
             }}
             onWeightChange={(id, rawValue) => {
               setConfigError('');
-              const num = Math.max(0, Math.min(100, Number(rawValue) || 0));
               setConfig((prev) => ({
                 ...prev,
-                moduleWeights: { ...prev.moduleWeights, [id]: num },
-              }));
-            }}
-            onNormalizeWeights={() =>
-              setConfig((prev) => ({
-                ...prev,
-                moduleWeights: normalizeWeightsTo100(
+                moduleWeights: rebalanceWeightsOnChange(
                   MODULE_IDS,
                   prev.enabledModules,
-                  prev.moduleWeights
+                  prev.moduleWeights,
+                  id,
+                  rawValue
                 ),
-              }))
-            }
-            onDistributeEqually={() =>
+              }));
+            }}
+            onDistributeEqually={() => {
+              setConfigError('');
               setConfig((prev) => ({
                 ...prev,
                 moduleWeights: distributeEqually(
@@ -326,14 +519,14 @@ export default function App() {
                   prev.enabledModules,
                   prev.moduleWeights
                 ),
-              }))
-            }
+              }));
+            }}
             onApplyPreset={(preset) => {
               setConfigError('');
               setConfig((prev) => ({
                 ...prev,
                 enabledModules: { ...preset.enabled },
-                moduleWeights: { ...preset.weights },
+                moduleWeights: ensureBalancedWeights(MODULE_IDS, preset.enabled, preset.weights),
               }));
             }}
             onSelectDifficulty={(diff) =>
@@ -360,22 +553,41 @@ export default function App() {
             score={score}
             autoAdvance={config.autoAdvance}
             elapsedRef={elapsedRef}
-            onSelectAnswer={handleSelectAnswer}
-            onNextQuestion={handleNextQuestion}
+            onSelectAnswer={handleSelectPracticeAnswer}
+            onNextQuestion={handleNextPracticeQuestion}
+          />
+        )}
+
+        {screen === 'exam' && (
+          <ExamScreen
+            sessionKey={sessionKey}
+            activeQuestions={activeQuestions}
+            currentIndex={currentIndex}
+            secondsPerQuestion={EXAM_CONFIG.secondsPerQuestion}
+            participant={participant}
+            onRecordAnswer={handleRecordExamAnswer}
           />
         )}
 
         {screen === 'results' && (
           <ResultsScreen
+            mode={quizMode}
+            participant={participant}
+            saveStatus={saveStatus}
+            saveError={saveError}
+            savedRecordId={savedRecordId}
+            onRetrySave={handleRetrySave}
             totalQuestions={activeQuestions.length}
             score={score}
             elapsedSeconds={finalElapsedSeconds}
             answerHistory={answerHistory}
-            onRetakeSameMix={handleStartQuiz}
+            onRetakeSameMix={quizMode === 'exam' ? handleStartExam : handleStartQuiz}
             onRetakeMissed={handleRetakeMissed}
             onChangeConfig={() => setScreen('welcome')}
           />
         )}
+
+        {screen === 'admin' && <AdminDashboard onBack={() => setScreen('welcome')} />}
       </main>
     </div>
   );

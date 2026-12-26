@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ats-sword-mats-v2026-08-1';
+const CACHE_NAME = 'ats-sword-mats-v2026-08-2';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -35,6 +35,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Network-first for HTML navigations so users get the latest release when online
   if (request.mode === 'navigate') {

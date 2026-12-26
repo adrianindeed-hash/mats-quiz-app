@@ -8,6 +8,14 @@ import {
   Play,
   Sparkles,
   FastForward,
+  Timer,
+  ClipboardCheck,
+  User,
+  Building2,
+  EyeOff,
+  CloudUpload,
+  Shuffle,
+  Lock,
 } from 'lucide-react';
 import {
   MATS_METADATA,
@@ -15,6 +23,8 @@ import {
   MODULE_PRESETS,
   DIFFICULTY_LEVELS,
   SESSION_SIZE_OPTIONS,
+  ATS_UNITS,
+  EXAM_CONFIG,
 } from '../data/modules.js';
 import { MODULE_COUNTS, MODULE_AMENDMENT_COUNTS, AMENDMENT_2026_COUNT } from '../data/index.js';
 
@@ -24,6 +34,7 @@ const PART3_MODULES = MATS_MODULES.filter((m) => m.group === 'Part 3 — Air Tra
 function ModuleCard({
   spec,
   isEnabled,
+  isSoleActive,
   weight,
   preview,
   onlyAmendment2026,
@@ -33,6 +44,7 @@ function ModuleCard({
   const totalInModule = onlyAmendment2026
     ? MODULE_AMENDMENT_COUNTS[spec.id] || 0
     : MODULE_COUNTS[spec.id] || 0;
+  const sliderDisabled = !isEnabled || isSoleActive;
 
   return (
     <div
@@ -79,9 +91,9 @@ function ModuleCard({
             type="range"
             min={0}
             max={100}
-            step={5}
+            step={1}
             aria-label={`${spec.partLabel} weight percentage`}
-            disabled={!isEnabled}
+            disabled={sliderDisabled}
             value={isEnabled ? weight : 0}
             onChange={(e) => onWeightChange(spec.id, e.target.value)}
             className="w-full accent-sky-600 cursor-pointer disabled:cursor-not-allowed"
@@ -91,21 +103,29 @@ function ModuleCard({
               type="number"
               min={0}
               max={100}
+              step={1}
               aria-label={`${spec.partLabel} numeric weight`}
-              disabled={!isEnabled}
+              disabled={sliderDisabled}
               value={isEnabled ? weight : 0}
               onChange={(e) => onWeightChange(spec.id, e.target.value)}
-              className="w-14 px-2 py-1 text-right text-xs font-mono font-bold rounded-lg border focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-white border-slate-300 text-slate-800 dark:bg-[#181b21] dark:border-zinc-700 dark:text-zinc-100"
+              className="w-14 px-2 py-1 text-right text-xs font-mono font-bold rounded-lg border focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-white border-slate-300 text-slate-800 dark:bg-[#181b21] dark:border-zinc-700 dark:text-zinc-100 disabled:opacity-60"
             />
             <span className="text-xs font-bold text-slate-400">%</span>
           </div>
         </div>
 
         <div className="flex items-center justify-between text-[11px]">
-          <span className="text-slate-500 dark:text-zinc-400">
-            Effective:{' '}
-            <strong className="text-sky-700 dark:text-sky-300">{preview.normalizedPct}%</strong>
-          </span>
+          {isSoleActive ? (
+            <span className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-300">
+              <Lock className="w-3 h-3" />
+              Locked at 100%
+            </span>
+          ) : (
+            <span className="text-slate-500 dark:text-zinc-400">
+              Share:{' '}
+              <strong className="text-sky-700 dark:text-sky-300">{isEnabled ? weight : 0}%</strong>
+            </span>
+          )}
           <span className="text-slate-700 dark:text-zinc-300">
             Quota: <strong>{preview.plannedCount}</strong>{' '}
             <span className="text-slate-400">({preview.availablePool} avail.)</span>
@@ -118,6 +138,12 @@ function ModuleCard({
 
 export default function ConfigScreen({
   totalBankCount,
+  homeMode,
+  onSelectHomeMode,
+  participant,
+  onUpdateParticipant,
+  examError,
+  onStartExam,
   enabledModules,
   moduleWeights,
   selectedDifficulty,
@@ -128,7 +154,6 @@ export default function ConfigScreen({
   configError,
   onToggleModule,
   onWeightChange,
-  onNormalizeWeights,
   onDistributeEqually,
   onApplyPreset,
   onSelectDifficulty,
@@ -137,6 +162,8 @@ export default function ConfigScreen({
   onToggleAutoAdvance,
   onStartQuiz,
 }) {
+  const activeCount = allocationPreview.activeModules.length;
+
   return (
     <div className="space-y-7">
       {/* Hero Section */}
@@ -151,262 +178,490 @@ export default function ConfigScreen({
         <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight leading-tight text-slate-900 dark:text-zinc-100">
           ATS Proficiency &amp;{' '}
           <span className="bg-gradient-to-r from-sky-600 to-cyan-500 bg-clip-text text-transparent">
-            MATS Question Bank
+            MATS Assessment
           </span>
         </h1>
 
         <p className="text-sm sm:text-base leading-relaxed text-slate-600 dark:text-zinc-400">
-          Build custom assessments across <strong>Part 1, Part 2, and Part 3 Vol. I–V</strong>,
-          adjust percentage weightings, filter by difficulty or{' '}
-          <strong>August 2026 amendments</strong>, and drill verified ICAO Doc 4444 &amp; AirNav
-          Indonesia procedures.
+          Take the official <strong>50-question blind timed Exam</strong> (15s/question, saved to
+          rekap) or build a custom <strong>Practice Mix</strong> across Part 1, Part 2, and Part 3
+          Vol. I–V with auto-balanced 100% sliders.
         </p>
       </div>
 
-      {/* Configurator Card */}
-      <div className="rounded-2xl border p-5 sm:p-7 transition-all bg-white border-slate-200/90 shadow-lg shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20">
-        {/* Header Bar + Presets */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 mb-5 border-b border-slate-200/70 dark:border-zinc-800">
-          <div className="flex items-center gap-2.5">
+      {/* Mode Switcher */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-3xl mx-auto">
+        <button
+          type="button"
+          onClick={() => onSelectHomeMode('exam')}
+          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3.5 ${
+            homeMode === 'exam'
+              ? 'bg-sky-50/80 border-sky-500 shadow-md shadow-sky-500/10 dark:bg-sky-500/10 dark:border-sky-500/70'
+              : 'bg-white border-slate-200/90 hover:border-sky-300 dark:bg-[#1b1f26] dark:border-zinc-800 dark:hover:border-sky-500/40'
+          }`}
+        >
+          <div
+            className={`p-2.5 rounded-xl shrink-0 ${
+              homeMode === 'exam'
+                ? 'bg-sky-600 text-white'
+                : 'bg-slate-100 text-slate-600 dark:bg-[#242933] dark:text-zinc-300'
+            }`}
+          >
+            <ClipboardCheck className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+              <span>Exam Mode</span>
+              <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">
+                50 Qs • 15s/Q
+              </span>
+            </div>
+            <p className="text-xs mt-1 text-slate-600 dark:text-zinc-400">
+              Official blind assessment with Nama &amp; Unit (TWR/APP/ACC), saved for rekap.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectHomeMode('practice')}
+          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3.5 ${
+            homeMode === 'practice'
+              ? 'bg-sky-50/80 border-sky-500 shadow-md shadow-sky-500/10 dark:bg-sky-500/10 dark:border-sky-500/70'
+              : 'bg-white border-slate-200/90 hover:border-sky-300 dark:bg-[#1b1f26] dark:border-zinc-800 dark:hover:border-sky-500/40'
+          }`}
+        >
+          <div
+            className={`p-2.5 rounded-xl shrink-0 ${
+              homeMode === 'practice'
+                ? 'bg-sky-600 text-white'
+                : 'bg-slate-100 text-slate-600 dark:bg-[#242933] dark:text-zinc-300'
+            }`}
+          >
+            <SlidersHorizontal className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+              <span>Practice Mode</span>
+              <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
+                Custom Mix
+              </span>
+            </div>
+            <p className="text-xs mt-1 text-slate-600 dark:text-zinc-400">
+              Auto-balanced 100% module sliders, instant rationale &amp; difficulty filter.
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* EXAM MODE PANEL */}
+      {homeMode === 'exam' && (
+        <div className="max-w-3xl mx-auto rounded-2xl border p-5 sm:p-7 transition-all bg-white border-slate-200/90 shadow-lg shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20 space-y-6">
+          <div className="flex items-center gap-2.5 pb-4 border-b border-slate-200/70 dark:border-zinc-800">
             <div className="p-2 rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/12 dark:text-sky-300">
-              <Percent className="w-5 h-5" />
+              <User className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100">
-                1. Select Modules &amp; Percentage Allocation
+                Identitas Peserta Ujian
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Choose a preset or customize each MATS document&rsquo;s relative weight.
+                Isi nama lengkap dan unit dinas sebelum memulai ujian 50 soal acak MATS.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {MODULE_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => onApplyPreset(preset)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40 dark:hover:text-sky-300 cursor-pointer"
+          <div className="space-y-5">
+            {/* Name input */}
+            <div>
+              <label
+                htmlFor="participant-name"
+                className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600 dark:text-zinc-300"
               >
-                {preset.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={onNormalizeWeights}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-white border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-[#1e222a] dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#282e39] cursor-pointer"
-            >
-              Normalize 100%
-            </button>
-            <button
-              type="button"
-              onClick={onDistributeEqually}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-sky-50/80 border-sky-200/80 text-sky-700 hover:bg-sky-100/70 dark:bg-sky-500/10 dark:border-sky-500/25 dark:text-sky-300 dark:hover:bg-sky-500/20 cursor-pointer"
-            >
-              Equal Split
-            </button>
-          </div>
-        </div>
-
-        {/* Foundations Group */}
-        <div className="mb-5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2.5">
-            Foundations (Part 1 &amp; Part 2)
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {FOUNDATIONS_MODULES.map((spec) => (
-              <ModuleCard
-                key={spec.id}
-                spec={spec}
-                isEnabled={Boolean(enabledModules[spec.id])}
-                weight={moduleWeights[spec.id] || 0}
-                onlyAmendment2026={onlyAmendment2026}
-                preview={
-                  allocationPreview.breakdown[spec.id] || {
-                    normalizedPct: 0,
-                    plannedCount: 0,
-                    availablePool: 0,
-                  }
-                }
-                onToggle={onToggleModule}
-                onWeightChange={onWeightChange}
+                Nama Lengkap <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="participant-name"
+                type="text"
+                maxLength={80}
+                autoComplete="name"
+                placeholder="Contoh: Budi Santoso"
+                value={participant.name}
+                onChange={(e) => onUpdateParticipant({ name: e.target.value })}
+                className="w-full px-4 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-slate-50/70 border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100 dark:placeholder:text-zinc-500"
               />
-            ))}
-          </div>
-        </div>
+            </div>
 
-        {/* Part 3 Group */}
-        <div className="mb-6">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2.5">
-            Part 3 — Air Traffic Management (Vol. I–V)
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {PART3_MODULES.map((spec) => (
-              <ModuleCard
-                key={spec.id}
-                spec={spec}
-                isEnabled={Boolean(enabledModules[spec.id])}
-                weight={moduleWeights[spec.id] || 0}
-                onlyAmendment2026={onlyAmendment2026}
-                preview={
-                  allocationPreview.breakdown[spec.id] || {
-                    normalizedPct: 0,
-                    plannedCount: 0,
-                    availablePool: 0,
-                  }
-                }
-                onToggle={onToggleModule}
-                onWeightChange={onWeightChange}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* Total Weight Indicator Bar */}
-        <div
-          className={`rounded-xl border p-3.5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-            allocationPreview.rawTotalWeight === 100
-              ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-300'
-              : 'bg-amber-50/80 border-amber-200/80 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/25 dark:text-amber-300'
-          }`}
-        >
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-medium">
-            <SlidersHorizontal className="w-4 h-4 shrink-0" />
-            <span>
-              Total Input Weight: <strong>{allocationPreview.rawTotalWeight}%</strong>
-              {allocationPreview.rawTotalWeight !== 100 &&
-                allocationPreview.rawTotalWeight > 0 &&
-                ' (Normalized proportionally to 100%)'}
-            </span>
-          </div>
-          <div className="text-xs font-mono font-bold">
-            Session Total: {allocationPreview.totalPlanned} / {sessionSize} Questions
-          </div>
-        </div>
-
-        {/* Difficulty, Session Size & Options */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
-          <div>
-            <span className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-500 dark:text-zinc-400">
-              2. Filter by Difficulty Level
-            </span>
-            <div className="grid grid-cols-2 gap-2">
-              {DIFFICULTY_LEVELS.map((lvl) => {
-                const active = selectedDifficulty === lvl.id;
-                return (
-                  <button
-                    key={lvl.id}
-                    type="button"
-                    onClick={() => onSelectDifficulty(lvl.id)}
-                    className={`px-3 py-2.5 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer ${
-                      active
-                        ? 'bg-sky-600 border-sky-600 text-white shadow-sm'
-                        : 'bg-slate-50/90 border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-[#21262f] dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700'
-                    }`}
-                  >
-                    {lvl.label}
-                  </button>
-                );
-              })}
+            {/* Unit selection */}
+            <div>
+              <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider mb-2 text-slate-600 dark:text-zinc-300">
+                <Building2 className="w-3.5 h-3.5" />
+                Unit Dinas <span className="text-rose-500">*</span>
+              </span>
+              <div className="grid grid-cols-3 gap-3">
+                {ATS_UNITS.map((unit) => {
+                  const selected = participant.unit === unit.id;
+                  return (
+                    <button
+                      key={unit.id}
+                      type="button"
+                      onClick={() => onUpdateParticipant({ unit: unit.id })}
+                      aria-pressed={selected}
+                      className={`p-3.5 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-sky-600 border-sky-600 text-white shadow-md shadow-sky-600/20'
+                          : 'bg-slate-50/80 border-slate-200 text-slate-800 hover:border-sky-300 dark:bg-[#21262f] dark:border-zinc-800 dark:text-zinc-200 dark:hover:border-sky-500/40'
+                      }`}
+                    >
+                      <div className="text-base sm:text-lg font-extrabold tracking-wide">
+                        {unit.label}
+                      </div>
+                      <div
+                        className={`text-[10px] sm:text-[11px] mt-0.5 leading-tight ${
+                          selected ? 'text-sky-100' : 'text-slate-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {unit.fullName}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <div>
-            <span className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-500 dark:text-zinc-400">
-              3. Questions per Session
-            </span>
-            <div className="grid grid-cols-5 gap-2">
-              {SESSION_SIZE_OPTIONS.map((count) => {
-                const active = sessionSize === count;
-                return (
-                  <button
-                    key={count}
-                    type="button"
-                    onClick={() => onSelectSessionSize(count)}
-                    className={`py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                      active
-                        ? 'bg-sky-600 border-sky-600 text-white shadow-sm'
-                        : 'bg-slate-50/90 border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-[#21262f] dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700'
-                    }`}
-                  >
-                    {count}
-                  </button>
-                );
-              })}
+          {/* Exam Specs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="p-3.5 rounded-xl border flex items-start gap-3 bg-slate-50/80 border-slate-200/80 dark:bg-[#21262f]/80 dark:border-zinc-800">
+              <Shuffle className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <div className="font-bold text-slate-800 dark:text-zinc-100">
+                  {EXAM_CONFIG.totalQuestions} Random MATS Questions
+                </div>
+                <div className="text-slate-500 dark:text-zinc-400">
+                  Drawn across all 7 modules (Part 1, Part 2 &amp; Vol. I–V)
+                </div>
+              </div>
             </div>
-            <p className="text-[11px] mt-2 text-slate-500 dark:text-zinc-400">
-              Est. duration: ~{Math.round(allocationPreview.totalPlanned * 1.1)} mins • Options
-              shuffled automatically.
-            </p>
-          </div>
-        </div>
 
-        {/* Toggle Preferences Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
-          <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer select-none transition-colors bg-slate-50/80 border-slate-200 hover:border-sky-300 dark:bg-[#21262f] dark:border-zinc-800 dark:hover:border-sky-500/40">
-            <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-zinc-200">
-              <Sparkles className="w-4 h-4 text-sky-500 shrink-0" />
+            <div className="p-3.5 rounded-xl border flex items-start gap-3 bg-slate-50/80 border-slate-200/80 dark:bg-[#21262f]/80 dark:border-zinc-800">
+              <Timer className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <div className="font-bold text-slate-800 dark:text-zinc-100">
+                  {EXAM_CONFIG.secondsPerQuestion} Seconds / Question
+                </div>
+                <div className="text-slate-500 dark:text-zinc-400">
+                  Auto-advances on timeout • ~12.5 mins max
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl border flex items-start gap-3 bg-slate-50/80 border-slate-200/80 dark:bg-[#21262f]/80 dark:border-zinc-800">
+              <EyeOff className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <div className="font-bold text-slate-800 dark:text-zinc-100">
+                  Blind Scoring Mode
+                </div>
+                <div className="text-slate-500 dark:text-zinc-400">
+                  Click locks &amp; advances neutrally; full review shown at end
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl border flex items-start gap-3 bg-slate-50/80 border-slate-200/80 dark:bg-[#21262f]/80 dark:border-zinc-800">
+              <CloudUpload className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <div className="font-bold text-slate-800 dark:text-zinc-100">
+                  Saved to Cloud Rekap
+                </div>
+                <div className="text-slate-500 dark:text-zinc-400">
+                  Score, avg speed &amp; weakest Part/Vol saved for admin review
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {examError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-400 text-xs sm:text-sm font-medium flex items-center gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{examError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-5 border-t border-slate-200/70 dark:border-zinc-800">
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
               <span>
-                Apr/Aug 2026 Amendments Only{' '}
-                <span className="text-[11px] font-mono text-slate-400">
-                  ({AMENDMENT_2026_COUNT} Qs)
+                Passing Standard: ≥{EXAM_CONFIG.passingScorePct}% • MATS {MATS_METADATA.effectiveLabel}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onStartExam}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-sky-600/20 transition-all cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>
+                Start Official Exam ({EXAM_CONFIG.totalQuestions} Questions •{' '}
+                {EXAM_CONFIG.secondsPerQuestion}s/Q)
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* PRACTICE MODE PANEL */}
+      {homeMode === 'practice' && (
+        <div className="rounded-2xl border p-5 sm:p-7 transition-all bg-white border-slate-200/90 shadow-lg shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20">
+          {/* Header Bar + Presets */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 mb-5 border-b border-slate-200/70 dark:border-zinc-800">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/12 dark:text-sky-300">
+                <Percent className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100">
+                  1. Select Modules &amp; Auto-Balanced Weights (100%)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  Raising one module automatically lowers the others so the total stays 100%.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {MODULE_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onApplyPreset(preset)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40 dark:hover:text-sky-300 cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={onDistributeEqually}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-sky-50/80 border-sky-200/80 text-sky-700 hover:bg-sky-100/70 dark:bg-sky-500/10 dark:border-sky-500/25 dark:text-sky-300 dark:hover:bg-sky-500/20 cursor-pointer"
+              >
+                Equal Split
+              </button>
+            </div>
+          </div>
+
+          {/* Foundations Group */}
+          <div className="mb-5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2.5">
+              Foundations (Part 1 &amp; Part 2)
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {FOUNDATIONS_MODULES.map((spec) => {
+                const isEnabled = Boolean(enabledModules[spec.id]);
+                return (
+                  <ModuleCard
+                    key={spec.id}
+                    spec={spec}
+                    isEnabled={isEnabled}
+                    isSoleActive={isEnabled && activeCount === 1}
+                    weight={moduleWeights[spec.id] || 0}
+                    onlyAmendment2026={onlyAmendment2026}
+                    preview={
+                      allocationPreview.breakdown[spec.id] || {
+                        normalizedPct: 0,
+                        plannedCount: 0,
+                        availablePool: 0,
+                      }
+                    }
+                    onToggle={onToggleModule}
+                    onWeightChange={onWeightChange}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Part 3 Group */}
+          <div className="mb-6">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2.5">
+              Part 3 — Air Traffic Management (Vol. I–V)
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {PART3_MODULES.map((spec) => {
+                const isEnabled = Boolean(enabledModules[spec.id]);
+                return (
+                  <ModuleCard
+                    key={spec.id}
+                    spec={spec}
+                    isEnabled={isEnabled}
+                    isSoleActive={isEnabled && activeCount === 1}
+                    weight={moduleWeights[spec.id] || 0}
+                    onlyAmendment2026={onlyAmendment2026}
+                    preview={
+                      allocationPreview.breakdown[spec.id] || {
+                        normalizedPct: 0,
+                        plannedCount: 0,
+                        availablePool: 0,
+                      }
+                    }
+                    onToggle={onToggleModule}
+                    onWeightChange={onWeightChange}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Total Weight Indicator Bar */}
+          <div
+            className={`rounded-xl border p-3.5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+              activeCount > 0 && allocationPreview.rawTotalWeight === 100
+                ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-300'
+                : 'bg-amber-50/80 border-amber-200/80 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/25 dark:text-amber-300'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-medium">
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
+              <span>
+                Total Weight:{' '}
+                <strong>{allocationPreview.rawTotalWeight}%</strong>
+                {activeCount > 0
+                  ? ' (Auto-Balanced)'
+                  : ' — Select at least one MATS module'}
+              </span>
+            </div>
+            <div className="text-xs font-mono font-bold">
+              Session Total: {allocationPreview.totalPlanned} / {sessionSize} Questions
+            </div>
+          </div>
+
+          {/* Difficulty, Session Size & Options */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
+            <div>
+              <span className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-500 dark:text-zinc-400">
+                2. Filter by Difficulty Level
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {DIFFICULTY_LEVELS.map((lvl) => {
+                  const active = selectedDifficulty === lvl.id;
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      onClick={() => onSelectDifficulty(lvl.id)}
+                      className={`px-3 py-2.5 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer ${
+                        active
+                          ? 'bg-sky-600 border-sky-600 text-white shadow-sm'
+                          : 'bg-slate-50/90 border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-[#21262f] dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      {lvl.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-500 dark:text-zinc-400">
+                3. Questions per Session
+              </span>
+              <div className="grid grid-cols-5 gap-2">
+                {SESSION_SIZE_OPTIONS.map((count) => {
+                  const active = sessionSize === count;
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => onSelectSessionSize(count)}
+                      className={`py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        active
+                          ? 'bg-sky-600 border-sky-600 text-white shadow-sm'
+                          : 'bg-slate-50/90 border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-[#21262f] dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      {count}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] mt-2 text-slate-500 dark:text-zinc-400">
+                Est. duration: ~{Math.round(allocationPreview.totalPlanned * 1.1)} mins • Options
+                shuffled automatically.
+              </p>
+            </div>
+          </div>
+
+          {/* Toggle Preferences Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
+            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer select-none transition-colors bg-slate-50/80 border-slate-200 hover:border-sky-300 dark:bg-[#21262f] dark:border-zinc-800 dark:hover:border-sky-500/40">
+              <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-zinc-200">
+                <Sparkles className="w-4 h-4 text-sky-500 shrink-0" />
+                <span>
+                  Apr/Aug 2026 Amendments Only{' '}
+                  <span className="text-[11px] font-mono text-slate-400">
+                    ({AMENDMENT_2026_COUNT} Qs)
+                  </span>
                 </span>
               </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={onlyAmendment2026}
-              onChange={onToggleAmendmentOnly}
-              className="w-4 h-4 accent-sky-600 cursor-pointer shrink-0"
-            />
-          </label>
+              <input
+                type="checkbox"
+                checked={onlyAmendment2026}
+                onChange={onToggleAmendmentOnly}
+                className="w-4 h-4 accent-sky-600 cursor-pointer shrink-0"
+              />
+            </label>
 
-          <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer select-none transition-colors bg-slate-50/80 border-slate-200 hover:border-sky-300 dark:bg-[#21262f] dark:border-zinc-800 dark:hover:border-sky-500/40">
-            <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-zinc-200">
-              <FastForward className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Auto-Advance (5s after reading)</span>
-            </span>
-            <input
-              type="checkbox"
-              checked={autoAdvance}
-              onChange={onToggleAutoAdvance}
-              className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
-            />
-          </label>
-        </div>
-
-        {/* Validation Error */}
-        {configError && (
-          <div
-            role="alert"
-            className="mt-5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-400 text-xs sm:text-sm font-medium flex items-center gap-2"
-          >
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{configError}</span>
-          </div>
-        )}
-
-        {/* Start Button */}
-        <div className="mt-7 flex flex-col sm:flex-row items-center justify-between gap-4 pt-5 border-t border-slate-200/70 dark:border-zinc-800">
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
-            <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span>
-              Reference: MATS {MATS_METADATA.edition} (Eff. {MATS_METADATA.effectiveLabel}) • ICAO
-              Doc 4444
-            </span>
+            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer select-none transition-colors bg-slate-50/80 border-slate-200 hover:border-sky-300 dark:bg-[#21262f] dark:border-zinc-800 dark:hover:border-sky-500/40">
+              <span className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-zinc-200">
+                <FastForward className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>Auto-Advance (5s after reading)</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={autoAdvance}
+                onChange={onToggleAutoAdvance}
+                className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
+              />
+            </label>
           </div>
 
-          <button
-            type="button"
-            onClick={onStartQuiz}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-sky-600/20 transition-all cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Start Assessment ({allocationPreview.totalPlanned} Questions)</span>
-          </button>
+          {/* Validation Error */}
+          {configError && (
+            <div
+              role="alert"
+              className="mt-5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-400 text-xs sm:text-sm font-medium flex items-center gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{configError}</span>
+            </div>
+          )}
+
+          {/* Start Button */}
+          <div className="mt-7 flex flex-col sm:flex-row items-center justify-between gap-4 pt-5 border-t border-slate-200/70 dark:border-zinc-800">
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>
+                Reference: MATS {MATS_METADATA.edition} (Eff. {MATS_METADATA.effectiveLabel}) • ICAO
+                Doc 4444
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onStartQuiz}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-sky-600/20 transition-all cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>Start Practice ({allocationPreview.totalPlanned} Questions)</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -4,11 +4,17 @@ import { DEFAULT_ENABLED_MODULES, DEFAULT_MODULE_WEIGHTS, MATS_MODULES } from '.
 import {
   buildUniqueQuestionBank,
   computeAllocation,
+  computeExamAnalytics,
   distributeEqually,
+  ensureBalancedWeights,
   filterQuestionPool,
+  formatExamResultsCsv,
+  formatSeconds,
   formatTime,
   getGradeInfo,
   normalizeWeightsTo100,
+  rebalanceWeightsOnChange,
+  rebalanceWeightsOnToggle,
   shuffleArray,
 } from '../src/utils/quiz.js';
 
@@ -239,6 +245,173 @@ describe('Quiz utility functions', () => {
       expect(getGradeInfo(75).label).toContain('Competent');
       expect(getGradeInfo(60).label).toContain('Marginal');
       expect(getGradeInfo(40).label).toContain('Below Passing');
+    });
+  });
+
+  describe('rebalanceWeightsOnChange', () => {
+    const sumActive = (enabled, weights) =>
+      MODULE_IDS.filter((id) => enabled[id]).reduce((acc, id) => acc + weights[id], 0);
+
+    it('keeps exact total 100% by scaling sibling active modules down when one increases', () => {
+      const next = rebalanceWeightsOnChange(
+        MODULE_IDS,
+        DEFAULT_ENABLED_MODULES,
+        DEFAULT_MODULE_WEIGHTS,
+        'Part 1',
+        40
+      );
+      expect(next['Part 1']).toBe(40);
+      expect(sumActive(DEFAULT_ENABLED_MODULES, next)).toBe(100);
+      expect(next['Vol. II']).toBeLessThan(DEFAULT_MODULE_WEIGHTS['Vol. II']);
+    });
+
+    it('clamps out-of-range inputs to [0, 100] and distributes remaining equally if others are 0', () => {
+      const enabled = {
+        ...Object.fromEntries(MODULE_IDS.map((id) => [id, false])),
+        'Part 1': true,
+        'Part 2': true,
+        'Vol. I': true,
+      };
+      const weights = {
+        ...Object.fromEntries(MODULE_IDS.map((id) => [id, 0])),
+        'Part 1': 100,
+      };
+      const next = rebalanceWeightsOnChange(MODULE_IDS, enabled, weights, 'Part 1', 40);
+      expect(next['Part 1']).toBe(40);
+      expect(next['Part 2']).toBe(30);
+      expect(next['Vol. I']).toBe(30);
+      expect(sumActive(enabled, next)).toBe(100);
+
+      const clamped = rebalanceWeightsOnChange(MODULE_IDS, enabled, next, 'Part 1', 150);
+      expect(clamped['Part 1']).toBe(100);
+      expect(clamped['Part 2']).toBe(0);
+      expect(clamped['Vol. I']).toBe(0);
+    });
+
+    it('locks sole active module at 100%', () => {
+      const soleEnabled = Object.fromEntries(MODULE_IDS.map((id) => [id, id === 'Vol. V']));
+      const next = rebalanceWeightsOnChange(
+        MODULE_IDS,
+        soleEnabled,
+        { ...DEFAULT_MODULE_WEIGHTS, 'Vol. V': 100 },
+        'Vol. V',
+        10
+      );
+      expect(next['Vol. V']).toBe(100);
+    });
+  });
+
+  describe('rebalanceWeightsOnToggle', () => {
+    const sumActive = (enabled, weights) =>
+      MODULE_IDS.filter((id) => enabled[id]).reduce((acc, id) => acc + weights[id], 0);
+
+    it('rescales remaining modules to 100% when one is disabled', () => {
+      const nextEnabled = { ...DEFAULT_ENABLED_MODULES, 'Vol. II': false };
+      const next = rebalanceWeightsOnToggle(
+        MODULE_IDS,
+        nextEnabled,
+        DEFAULT_MODULE_WEIGHTS,
+        'Vol. II'
+      );
+      expect(next['Vol. II']).toBe(0);
+      expect(sumActive(nextEnabled, next)).toBe(100);
+    });
+
+    it('assigns balanced initial share and keeps 100% when a module is re-enabled', () => {
+      const prevEnabled = { ...DEFAULT_ENABLED_MODULES, 'Part 1': false };
+      const prevWeights = rebalanceWeightsOnToggle(
+        MODULE_IDS,
+        prevEnabled,
+        DEFAULT_MODULE_WEIGHTS,
+        'Part 1'
+      );
+      const reEnabled = { ...prevEnabled, 'Part 1': true };
+      const next = rebalanceWeightsOnToggle(MODULE_IDS, reEnabled, prevWeights, 'Part 1');
+      expect(next['Part 1']).toBeGreaterThan(0);
+      expect(sumActive(reEnabled, next)).toBe(100);
+    });
+
+    it('handles single active and zero active modules safely', () => {
+      const onlyOne = Object.fromEntries(MODULE_IDS.map((id) => [id, id === 'Part 2']));
+      expect(rebalanceWeightsOnToggle(MODULE_IDS, onlyOne, DEFAULT_MODULE_WEIGHTS, 'Part 1')['Part 2']).toBe(100);
+
+      const none = Object.fromEntries(MODULE_IDS.map((id) => [id, false]));
+      const zeroed = rebalanceWeightsOnToggle(MODULE_IDS, none, DEFAULT_MODULE_WEIGHTS, 'Part 2');
+      expect(Object.values(zeroed).every((v) => v === 0)).toBe(true);
+    });
+  });
+
+  describe('ensureBalancedWeights', () => {
+    it('normalizes unbalanced stored weights to exact 100% and zeroes disabled modules', () => {
+      const enabled = { ...DEFAULT_ENABLED_MODULES, 'Part 1': false };
+      const unbalanced = { ...DEFAULT_MODULE_WEIGHTS, 'Part 1': 50, 'Vol. II': 90 };
+      const balanced = ensureBalancedWeights(MODULE_IDS, enabled, unbalanced);
+      expect(balanced['Part 1']).toBe(0);
+      const sum = MODULE_IDS.filter((id) => enabled[id]).reduce((acc, id) => acc + balanced[id], 0);
+      expect(sum).toBe(100);
+    });
+  });
+
+  describe('formatSeconds & computeExamAnalytics', () => {
+    it('formats milliseconds to one-decimal seconds string', () => {
+      expect(formatSeconds(7420)).toBe('7.4s');
+      expect(formatSeconds(15000)).toBe('15.0s');
+      expect(formatSeconds(-200)).toBe('0.0s');
+    });
+
+    it('computes tied weakest modules, timeouts, and avg response speed accurately', () => {
+      const history = [
+        { module: 'Part 1', isCorrect: true, timedOut: false, timeSpentMs: 4000 },
+        { module: 'Vol. II', isCorrect: false, timedOut: false, timeSpentMs: 6000 },
+        { module: 'Vol. III', isCorrect: false, timedOut: true, timeSpentMs: 15000 },
+        { module: 'Vol. III', isCorrect: true, timedOut: false, timeSpentMs: 5000 },
+      ];
+      const analytics = computeExamAnalytics(history, MATS_MODULES, 75);
+      expect(analytics.totalQuestions).toBe(4);
+      expect(analytics.correctCount).toBe(2);
+      expect(analytics.incorrectCount).toBe(2);
+      expect(analytics.timedOutCount).toBe(1);
+      expect(analytics.answeredCount).toBe(3);
+      expect(analytics.scorePct).toBe(50);
+      expect(analytics.passed).toBe(false);
+      expect(analytics.avgTimeMs).toBe(7500);
+      expect(analytics.avgAnsweredTimeMs).toBe(5000);
+      expect(analytics.weakestModules.map((m) => m.id)).toEqual(['Vol. II', 'Vol. III']);
+    });
+
+    it('returns empty weakestModules when score is 100%', () => {
+      const history = [{ module: 'Part 1', isCorrect: true, timedOut: false, timeSpentMs: 3000 }];
+      const analytics = computeExamAnalytics(history, MATS_MODULES, 75);
+      expect(analytics.weakestModules).toEqual([]);
+      expect(analytics.passed).toBe(true);
+    });
+  });
+
+  describe('formatExamResultsCsv', () => {
+    it('outputs UTF-8 BOM, RFC-4180 quoting, and neutralizes CSV formula injection', () => {
+      const csv = formatExamResultsCsv(
+        [
+          {
+            submittedAt: '2026-12-26T05:00:00.000Z',
+            name: '=cmd|"/C calc"!A0',
+            unit: 'TWR',
+            score: 40,
+            totalQuestions: 50,
+            scorePct: 80,
+            passed: true,
+            timedOutCount: 1,
+            elapsedSeconds: 310.4,
+            avgTimeMs: 6200,
+            weakestModules: [{ id: 'Vol. II', shortLabel: 'Vol. II' }],
+            moduleBreakdown: [{ id: 'Part 1', correct: 5, total: 5 }],
+          },
+        ],
+        MODULE_IDS
+      );
+
+      expect(csv.startsWith('\uFEFF')).toBe(true);
+      expect(csv).toContain(`"'=cmd|""/C calc""!A0"`);
+      expect(csv).toContain('TWR,40,50,80%,PASS,1,310.4,6.2,Vol. II,5/5,-');
     });
   });
 });

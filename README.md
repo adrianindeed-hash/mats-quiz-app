@@ -1,30 +1,32 @@
 # ATS SWORD — MATS Interactive Quiz (August 2026)
 
-Aplikasi kuis interaktif **offline-first (PWA)** untuk latihan **Manual of Air Traffic Services (MATS) — 1st Edition, August 2026 Amendment (Effective 25-Aug-26)** dalam bahasa **ICAO Aviation English**.
+Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air Traffic Services (MATS) — 1st Edition, August 2026 Amendment (Effective 25-Aug-26)** dalam bahasa **ICAO Aviation English**.
 
-> **Catatan Konten:** Repositori ini hanya memuat bank soal latihan, konfigurasi aplikasi, dan pengujian otomatis. Dokumen PDF sumber MATS resmi tidak disertakan di repositori ini.
+> **Catatan Konten:** Repositori ini hanya memuat bank soal latihan, konfigurasi aplikasi, API serverless rekap ujian, dan pengujian otomatis. Dokumen PDF sumber MATS resmi tidak disertakan di repositori ini.
 
 ## Fitur Utama
 
-- **200 Soal Unik Terverifikasi (7 Modul MATS)** dalam ICAO Aviation English dengan referensi klausul yang telah disesuaikan ke edisi **August 2026 Amendment**.
-- **Filter & Pembobotan Fleksibel:**
-  - Pilih modul secara individual atau gunakan preset (`All MATS (7)`, `Part 3 Only (Vol. I–V)`, `Ops Core (Vol. II–V)`).
-  - Atur persentase bobot per modul, normalisasi otomatis ke `100%`, atau bagi rata (`Equal Split`).
-  - Filter tingkat kesulitan (`All Levels`, `Easy`, `Medium`, `Hard`).
-  - Filter khusus soal **Apr/Aug 2026 Amendments Only**.
-  - Pilihan jumlah soal per sesi: `10`, `20`, `30`, `50`, atau `100`.
-- **Pengalaman Belajar Terfokus:**
-  - Penjelasan referensi klausul tetap tampil setelah menjawab tanpa lompat otomatis paksa.
-  - Toggle opsional **Auto-Advance (5s)** dengan tombol batal.
-  - Pintasan keyboard: `A–D` / `1–4` untuk memilih jawaban, `Enter` / `→` untuk soal berikutnya.
-  - Konfirmasi keluar saat menekan logo header di tengah sesi aktif.
-- **Evaluasi & Tinjauan Hasil:**
-  - Nilai, kategori kelulusan, serta ringkasan performa per modul.
-  - Filter tinjauan jawaban (`All`, `Incorrect`, `Correct`).
-  - Tombol **Retake Same Mix**, **Retake Missed (N)**, dan **Change Configuration**.
-- **Ekspor Bank Soal JSON:** Unduh seluruh bank soal (`MATS_Aug2026_ICAO_QuestionBank_200Q.json`).
-- **PWA & Offline Support:** `manifest.json`, Service Worker (`/sw.js`), ikon SVG + PNG (`192`, `512`, `apple-touch-icon`), dan header keamanan/cache untuk deployment Vercel (`vercel.json`).
-- **Dark Mode:** Mendukung mode terang dan gelap dengan Tailwind CSS v4 (`@custom-variant dark`) serta persistensi `localStorage` tanpa kedipan tema saat load.
+### 1. Exam Mode (Ujian Resmi 50 Soal • 15 Detik / Soal)
+- **Identitas Peserta:** Wajib mengisi **Nama Lengkap** dan memilih **Unit Dinas** (`TWR`, `APP`, atau `ACC`).
+- **50 Soal Acak** dari seluruh 7 modul MATS (200 soal) dengan opsi diacak.
+- **Timer 15 Detik per Soal:** Progress bar berubah warna (`sky → amber ≤5s → rose ≤3s`) dan otomatis lanjut saat waktu habis (`Timed Out`).
+- **Blind Scoring:** Klik jawaban langsung mengunci & lanjut secara netral tanpa membocorkan benar/salah, skor, atau referensi selama ujian.
+- **Hasil & Analisa Lengkap di Akhir:** Skor, status lulus (≥75%), jumlah timeout, **rata-rata waktu jawab per soal**, sorotan **Part / Volume dengan kesalahan terbanyak**, rincian per modul, serta **review seluruh soal** lengkap dengan referensi klausul MATS & pembahasan.
+- **Penyimpanan Cloud Otomatis:** Hasil ujian tersimpan otomatis ke **Vercel Private Blob** (plus cadangan lokal jika offline dengan tombol `Retry`).
+
+### 2. Practice Mode (Auto-Balanced 100% Sliders)
+- **Coupled 100%-Invariant Sliders:** Menaikkan bobot salah satu modul otomatis menurunkan modul aktif lain secara proporsional sehingga total selalu tepat **100%**. Jika hanya 1 modul aktif, slider terkunci di `100%`.
+- Preset cepat (`All MATS (7)`, `Part 3 Only (Vol. I–V)`, `Ops Core (Vol. II–V)`) dan `Equal Split`.
+- Filter tingkat kesulitan (`All Levels`, `Easy`, `Medium`, `Hard`), filter khusus **Apr/Aug 2026 Amendments Only** (67 soal), pilihan sesi `10 / 20 / 30 / 50 / 100`, toggle **Auto-Advance (5s)**, dan pintasan keyboard (`A–D` / `1–4`, `Enter` / `→`).
+
+### 3. Dashboard Admin Rekap (`/rekap` via tombol `Rekap` di Header)
+- Dilindungi **`EXAM_ADMIN_KEY`** (disimpan di `sessionStorage`, tidak di-hardcode di repositori).
+- Menampilkan KPI keseluruhan, perbandingan per unit (`TWR` / `APP` / `ACC`), peringkat kesalahan terbanyak per Part/Volume, pencarian nama, filter unit, tabel peserta, **modal detail jawaban peserta**, hapus record, serta **Export CSV (kompatibel Excel UTF-8 BOM + proteksi formula injection)** & **Export JSON**.
+
+### 4. PWA, Keamanan & Dark Mode
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-2`) mem-bypass seluruh request `/api/*`.
+- Header CSP ketat & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
+- Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman.
 
 ## Cakupan 7 Modul MATS (200 Soal)
 
@@ -41,6 +43,10 @@ Aplikasi kuis interaktif **offline-first (PWA)** untuk latihan **Manual of Air T
 ## Arsitektur Proyek
 
 ```text
+├── api/
+│   └── exam-results.js        # Vercel Node.js Function (POST/GET/DELETE ke Private Blob + Custom Metrics)
+├── lib/
+│   └── examServer.js          # Validasi payload, timing-safe auth, agregasi & pathname safety
 ├── public/
 │   ├── apple-touch-icon.png
 │   ├── favicon.svg
@@ -50,19 +56,25 @@ Aplikasi kuis interaktif **offline-first (PWA)** untuk latihan **Manual of Air T
 │   ├── manifest.json
 │   └── sw.js
 ├── src/
-│   ├── components/       # Header, ConfigScreen, QuizScreen, QuizTimer, ResultsScreen, InstallModal
-│   ├── data/             # modules.js, part1.js, part2.js, part3Vol1–5.js, index.js
-│   ├── hooks/            # useTheme.js, usePwaInstall.js
-│   ├── utils/            # quiz.js (deduplikasi, alokasi, normalisasi bobot, ekspor JSON)
+│   ├── components/            # Header, ConfigScreen, ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard, InstallModal
+│   ├── data/                  # modules.js (incl. ATS_UNITS & EXAM_CONFIG), part1–2, part3Vol1–5, index.js
+│   ├── hooks/                 # useTheme.js, usePwaInstall.js
+│   ├── utils/                 # quiz.js (auto-balanced sliders, exam analytics, CSV/JSON export)
 │   ├── App.jsx
 │   ├── index.css
 │   └── main.jsx
 ├── tests/
-│   ├── questionBank.test.js   # Integritas skema, duplikasi, referensi lama & keseimbangan panjang opsi
-│   └── quizUtils.test.js      # Pengujian utilitas alokasi, bobot, timer & grading
-├── vercel.json                # Header CSP, keamanan, dan caching PWA
+│   ├── examApi.test.js        # Pengujian helper server & keamanan
+│   ├── questionBank.test.js   # Integritas skema, duplikasi, referensi lama & keseimbangan opsi
+│   └── quizUtils.test.js      # Pengujian slider 100%, analitik ujian, CSV & alokasi
+├── vercel.json                # Header CSP, keamanan, dan caching PWA / API
 └── package.json
 ```
+
+## Konfigurasi Environment Variable (Vercel)
+
+- `BLOB_READ_WRITE_TOKEN` — otomatis disuntikkan saat menghubungkan store **Vercel Private Blob** (`mats-exam-results`).
+- `EXAM_ADMIN_KEY` — passcode rahasia untuk membuka dashboard **Rekap** (`GET`/`DELETE /api/exam-results`). Dapat dirotasi kapan saja di **Vercel Project Settings → Environment Variables** (lalu redeploy).
 
 ## Pengembangan & Pengujian
 
@@ -72,14 +84,7 @@ Pastikan Node.js 22+ telah terpasang:
 npm install
 npm run dev       # Jalankan server pengembangan lokal
 npm run lint      # Audit kode dengan Oxlint
-npm test          # Jalankan pengujian Vitest (integritas bank soal & utilitas)
+npm test          # Jalankan pengujian Vitest
 npm run build     # Build produksi ke dist/
 npm run preview   # Pratinjau hasil build produksi
 ```
-
-## Deploy ke Vercel
-
-Repositori ini dikonfigurasi untuk **Vite** di Vercel dengan `vercel.json` yang mengatur:
-- **Content Security Policy (CSP)** ketat (`script-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `frame-ancestors 'none'`).
-- Header `Cache-Control: no-cache` untuk `/sw.js` dan `/manifest.json` agar pembaruan PWA langsung terdeteksi.
-- Header `Cache-Control: public, max-age=31536000, immutable` untuk aset ter-hash di `/assets/*`.

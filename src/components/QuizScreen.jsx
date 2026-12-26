@@ -57,10 +57,26 @@ export default function QuizScreen({
   onNextQuestion,
 }) {
   const currentQuestion = activeQuestions[currentIndex];
+  const questionStartedAtRef = useRef(0);
   const progressPercent =
     activeQuestions.length > 0
       ? Math.round(((currentIndex + (isAnswered ? 1 : 0)) / activeQuestions.length) * 100)
       : 0;
+
+  useEffect(() => {
+    questionStartedAtRef.current = performance.now();
+  }, [sessionKey, currentIndex]);
+
+  const handleChooseOption = React.useCallback(
+    (idx) => {
+      const elapsedMs = Math.max(
+        100,
+        Math.round(performance.now() - (questionStartedAtRef.current || performance.now()))
+      );
+      onSelectAnswer(idx, elapsedMs);
+    },
+    [onSelectAnswer]
+  );
 
   // Keyboard shortcuts: A-D / 1-4 to select, Enter / ArrowRight to continue
   useEffect(() => {
@@ -73,7 +89,7 @@ export default function QuizScreen({
         const idxMap = { a: 0, b: 1, c: 2, d: 3, 1: 0, 2: 1, 3: 2, 4: 3 };
         if (key in idxMap && currentQuestion?.shuffledOptions[idxMap[key]]) {
           e.preventDefault();
-          onSelectAnswer(idxMap[key]);
+          handleChooseOption(idxMap[key]);
         }
       } else if (key === 'enter' || key === 'arrowright') {
         e.preventDefault();
@@ -83,7 +99,7 @@ export default function QuizScreen({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAnswered, currentQuestion, onSelectAnswer, onNextQuestion]);
+  }, [isAnswered, currentQuestion, handleChooseOption, onNextQuestion]);
 
   if (!currentQuestion) return null;
 
@@ -179,7 +195,7 @@ export default function QuizScreen({
                 key={idx}
                 type="button"
                 disabled={isAnswered}
-                onClick={() => onSelectAnswer(idx)}
+                onClick={() => handleChooseOption(idx)}
                 className={`w-full text-left p-4 rounded-xl border-2 transition-all duration-150 flex items-start gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${buttonStyle} ${
                   !isAnswered ? 'cursor-pointer active:scale-[0.995]' : 'cursor-default'
                 }`}

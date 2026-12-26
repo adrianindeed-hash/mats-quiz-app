@@ -222,3 +222,315 @@ export function exportQuestionBankJson(questionBank, metadata) {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+// Distribute an exact integer total across items proportionally to given weights (largest remainder)
+function allocateIntegerShares(ids, weightsById, total) {
+  const safeTotal = Math.max(0, Math.round(total));
+  if (ids.length === 0) return {};
+
+  const weightSum = ids.reduce((acc, id) => acc + Math.max(0, Number(weightsById[id]) || 0), 0);
+  const result = {};
+
+  if (weightSum <= 0) {
+    const base = Math.floor(safeTotal / ids.length);
+    const rem = safeTotal - base * ids.length;
+    ids.forEach((id, idx) => {
+      result[id] = base + (idx < rem ? 1 : 0);
+    });
+    return result;
+  }
+
+  const raw = ids.map((id, idx) => {
+    const exact = (Math.max(0, Number(weightsById[id]) || 0) / weightSum) * safeTotal;
+    const floored = Math.floor(exact);
+    return { id, idx, floored, remainder: exact - floored };
+  });
+
+  let remaining = safeTotal - raw.reduce((s, r) => s + r.floored, 0);
+  const sorted = [...raw].sort((a, b) => b.remainder - a.remainder || a.idx - b.idx);
+  for (let i = 0; i < sorted.length && remaining > 0; i++) {
+    sorted[i].floored += 1;
+    remaining -= 1;
+  }
+
+  for (const r of raw) {
+    result[r.id] = r.floored;
+  }
+  return result;
+}
+
+export function rebalanceWeightsOnChange(
+  moduleIds,
+  enabledModules,
+  currentWeights,
+  changedId,
+  requestedValue
+) {
+  const updated = {};
+  const active = moduleIds.filter((id) => enabledModules[id]);
+
+  for (const id of moduleIds) {
+    updated[id] = enabledModules[id] ? Math.max(0, Math.round(Number(currentWeights[id]) || 0)) : 0;
+  }
+
+  if (active.length === 0) return updated;
+  if (!enabledModules[changedId]) return ensureBalancedWeights(moduleIds, enabledModules, updated);
+  if (active.length === 1) {
+    updated[active[0]] = 100;
+    return updated;
+  }
+
+  const parsed = Number(requestedValue);
+  const target = Number.isFinite(parsed) ? Math.max(0, Math.min(100, Math.round(parsed))) : 0;
+  const others = active.filter((id) => id !== changedId);
+  const remaining = 100 - target;
+
+  updated[changedId] = target;
+  const distributed = allocateIntegerShares(others, updated, remaining);
+  for (const id of others) {
+    updated[id] = distributed[id];
+  }
+  return updated;
+}
+
+export function rebalanceWeightsOnToggle(moduleIds, nextEnabledModules, currentWeights, toggledId) {
+  const updated = {};
+  const active = moduleIds.filter((id) => nextEnabledModules[id]);
+
+  for (const id of moduleIds) {
+    updated[id] = nextEnabledModules[id]
+      ? Math.max(0, Math.round(Number(currentWeights[id]) || 0))
+      : 0;
+  }
+
+  if (active.length === 0) return updated;
+  if (active.length === 1) {
+    updated[active[0]] = 100;
+    return updated;
+  }
+
+  if (nextEnabledModules[toggledId]) {
+    // Turned ON: give it an initial balanced share and scale existing active modules to fit
+    const others = active.filter((id) => id !== toggledId);
+    const initialShare = Math.max(1, Math.min(99, Math.round(100 / active.length)));
+    updated[toggledId] = initialShare;
+    const distributed = allocateIntegerShares(others, updated, 100 - initialShare);
+    for (const id of others) {
+      updated[id] = distributed[id];
+    }
+    return updated;
+  }
+
+  // Turned OFF: rescale remaining active modules to exact sum 100
+  const distributed = allocateIntegerShares(active, updated, 100);
+  for (const id of active) {
+    updated[id] = distributed[id];
+  }
+  return updated;
+}
+
+export function ensureBalancedWeights(moduleIds, enabledModules, weights) {
+  const updated = {};
+  const active = moduleIds.filter((id) => enabledModules[id]);
+
+  for (const id of moduleIds) {
+    updated[id] = enabledModules[id] ? Math.max(0, Math.round(Number(weights[id]) || 0)) : 0;
+  }
+
+  if (active.length === 0) return updated;
+  const sum = active.reduce((acc, id) => acc + updated[id], 0);
+  if (sum === 100) return updated;
+
+  const distributed = allocateIntegerShares(active, updated, 100);
+  for (const id of active) {
+    updated[id] = distributed[id];
+  }
+  return updated;
+}
+
+export function formatSeconds(ms) {
+  const safeMs = Math.max(0, Number(ms) || 0);
+  return `${(safeMs / 1000).toFixed(1)}s`;
+}
+
+export function computeExamAnalytics(answerHistory, modules = [], passingScorePct = 75) {
+  const list = Array.isArray(answerHistory) ? answerHistory : [];
+  const totalQuestions = list.length;
+
+  let correctCount = 0;
+  let timedOutCount = 0;
+  let totalTimeMs = 0;
+  let answeredTimeMs = 0;
+  let answeredCount = 0;
+
+  const moduleMap = new Map();
+
+  for (const r of list) {
+    const timeMs = Math.max(0, Number(r.timeSpentMs) || 0);
+    totalTimeMs += timeMs;
+
+    if (r.isCorrect) correctCount += 1;
+    if (r.timedOut) {
+      timedOutCount += 1;
+    } else {
+      answeredCount += 1;
+      answeredTimeMs += timeMs;
+    }
+
+    const entry = moduleMap.get(r.module) || {
+      total: 0,
+      correct: 0,
+      wrong: 0,
+      timeMs: 0,
+    };
+    entry.total += 1;
+    if (r.isCorrect) entry.correct += 1;
+    else entry.wrong += 1;
+    entry.timeMs += timeMs;
+    moduleMap.set(r.module, entry);
+  }
+
+  const incorrectCount = totalQuestions - correctCount;
+  const scorePct = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+  const passed = scorePct >= passingScorePct;
+  const avgTimeMs = totalQuestions > 0 ? Math.round(totalTimeMs / totalQuestions) : 0;
+  const avgAnsweredTimeMs = answeredCount > 0 ? Math.round(answeredTimeMs / answeredCount) : 0;
+
+  const orderedIds =
+    modules.length > 0
+      ? modules.map((m) => m.id).filter((id) => moduleMap.has(id))
+      : Array.from(moduleMap.keys());
+  // Include any module present in answerHistory not listed in modules fallback
+  for (const id of moduleMap.keys()) {
+    if (!orderedIds.includes(id)) orderedIds.push(id);
+  }
+
+  const metaById = new Map(modules.map((m) => [m.id, m]));
+  const moduleBreakdown = orderedIds.map((id) => {
+    const stats = moduleMap.get(id);
+    const meta = metaById.get(id);
+    return {
+      id,
+      shortLabel: meta?.shortLabel || id,
+      title: meta?.title || id,
+      total: stats.total,
+      correct: stats.correct,
+      wrong: stats.wrong,
+      accuracyPct: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
+      errorRatePct: stats.total > 0 ? Math.round((stats.wrong / stats.total) * 100) : 0,
+      avgTimeMs: stats.total > 0 ? Math.round(stats.timeMs / stats.total) : 0,
+    };
+  });
+
+  let maxWrong = 0;
+  for (const m of moduleBreakdown) {
+    if (m.wrong > maxWrong) maxWrong = m.wrong;
+  }
+  const weakestModules =
+    maxWrong > 0 ? moduleBreakdown.filter((m) => m.wrong === maxWrong) : [];
+
+  return {
+    totalQuestions,
+    correctCount,
+    incorrectCount,
+    timedOutCount,
+    answeredCount,
+    scorePct,
+    passed,
+    totalTimeMs,
+    avgTimeMs,
+    avgAnsweredTimeMs,
+    moduleBreakdown,
+    weakestModules,
+  };
+}
+
+function escapeCsvCell(value, { neutralizeFormula = false } = {}) {
+  let str = value === null || value === undefined ? '' : String(value);
+  if (neutralizeFormula && /^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function formatExamResultsCsv(records, moduleIds = []) {
+  const defaultMods = ['Part 1', 'Part 2', 'Vol. I', 'Vol. II', 'Vol. III', 'Vol. IV', 'Vol. V'];
+  const mods = moduleIds.length > 0 ? moduleIds : defaultMods;
+
+  const headers = [
+    'Submitted At',
+    'Name',
+    'Unit',
+    'Score',
+    'Total',
+    'Percentage',
+    'Status',
+    'Timed Out',
+    'Elapsed (s)',
+    'Avg Time/Q (s)',
+    'Most Missed Module(s)',
+    ...mods,
+  ];
+
+  const rows = [headers.map((h) => escapeCsvCell(h)).join(',')];
+
+  for (const rec of records || []) {
+    const byMod = new Map((rec.moduleBreakdown || []).map((m) => [m.id, m]));
+    const weakestLabel = (rec.weakestModules || []).map((w) => w.shortLabel || w.id).join('; ');
+    const row = [
+      escapeCsvCell(rec.submittedAt || ''),
+      escapeCsvCell(rec.name || '', { neutralizeFormula: true }),
+      escapeCsvCell(rec.unit || ''),
+      escapeCsvCell(rec.score ?? 0),
+      escapeCsvCell(rec.totalQuestions ?? 0),
+      escapeCsvCell(`${rec.scorePct ?? 0}%`),
+      escapeCsvCell(rec.passed ? 'PASS' : 'FAIL'),
+      escapeCsvCell(rec.timedOutCount ?? 0),
+      escapeCsvCell(Number(rec.elapsedSeconds ?? 0).toFixed(1)),
+      escapeCsvCell((Number(rec.avgTimeMs ?? 0) / 1000).toFixed(1)),
+      escapeCsvCell(weakestLabel || 'None', { neutralizeFormula: true }),
+      ...mods.map((id) => {
+        const m = byMod.get(id);
+        return escapeCsvCell(m ? `${m.correct}/${m.total}` : '-');
+      }),
+    ];
+    rows.push(row.join(','));
+  }
+
+  return `\uFEFF${rows.join('\r\n')}`;
+}
+
+export function exportExamResultsCsv(records, moduleIds = []) {
+  const csv = formatExamResultsCsv(records, moduleIds);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `MATS_Exam_Results_${stamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function exportExamResultsJson(records) {
+  const payload = {
+    exported_at: new Date().toISOString(),
+    total_records: (records || []).length,
+    records: records || [],
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `MATS_Exam_Results_${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

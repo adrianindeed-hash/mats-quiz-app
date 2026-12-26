@@ -160,3 +160,15 @@ export const DIFFICULTY_LEVELS = [
 ];
 
 export const SESSION_SIZE_OPTIONS = [10, 20, 30, 50, 100];
+
+export const ATS_UNITS = [
+  { id: 'TWR', label: 'TWR', fullName: 'Aerodrome Control Tower' },
+  { id: 'APP', label: 'APP', fullName: 'Approach Control' },
+  { id: 'ACC', label: 'ACC', fullName: 'Area Control Centre' },
+];
+
+export const EXAM_CONFIG = {
+  totalQuestions: 50,
+  secondsPerQuestion: 15,
+  passingScorePct: 75,
+};
