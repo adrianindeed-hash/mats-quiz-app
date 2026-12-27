@@ -456,6 +456,34 @@ function escapeCsvCell(value, { neutralizeFormula = false } = {}) {
   return str;
 }
 
+export function buildStratifiedExamQuestions(questionBank, quotas = {}, targetTotal = 50) {
+  const safeBank = Array.isArray(questionBank) ? questionBank : [];
+  const chosen = [];
+  const usedIds = new Set();
+
+  for (const [moduleId, rawQuota] of Object.entries(quotas)) {
+    const quota = Math.max(0, Math.round(Number(rawQuota) || 0));
+    if (quota <= 0) continue;
+    const pool = shuffleArray(safeBank.filter((q) => q.module === moduleId && !usedIds.has(q.id)));
+    for (const item of pool.slice(0, quota)) {
+      chosen.push(item);
+      usedIds.add(item.id);
+    }
+  }
+
+  // Top up from unused questions if any module pool ran short
+  if (chosen.length < targetTotal) {
+    const extras = shuffleArray(safeBank.filter((q) => !usedIds.has(q.id)));
+    for (const item of extras) {
+      if (chosen.length >= targetTotal) break;
+      chosen.push(item);
+      usedIds.add(item.id);
+    }
+  }
+
+  return shuffleArray(chosen).slice(0, targetTotal);
+}
+
 export function formatExamResultsCsv(records, moduleIds = []) {
   const defaultMods = ['Part 1', 'Part 2', 'Vol. I', 'Vol. II', 'Vol. III', 'Vol. IV', 'Vol. V'];
   const mods = moduleIds.length > 0 ? moduleIds : defaultMods;
@@ -463,12 +491,15 @@ export function formatExamResultsCsv(records, moduleIds = []) {
   const headers = [
     'Submitted At',
     'Name',
+    'Branch',
     'Unit',
+    'Attempt #',
     'Score',
     'Total',
     'Percentage',
     'Status',
     'Timed Out',
+    'Tab Switches',
     'Elapsed (s)',
     'Avg Time/Q (s)',
     'Most Missed Module(s)',
@@ -483,12 +514,15 @@ export function formatExamResultsCsv(records, moduleIds = []) {
     const row = [
       escapeCsvCell(rec.submittedAt || ''),
       escapeCsvCell(rec.name || '', { neutralizeFormula: true }),
+      escapeCsvCell(rec.branch || '', { neutralizeFormula: true }),
       escapeCsvCell(rec.unit || ''),
+      escapeCsvCell(rec.attemptNumber ?? 1),
       escapeCsvCell(rec.score ?? 0),
       escapeCsvCell(rec.totalQuestions ?? 0),
       escapeCsvCell(`${rec.scorePct ?? 0}%`),
       escapeCsvCell(rec.passed ? 'PASS' : 'FAIL'),
       escapeCsvCell(rec.timedOutCount ?? 0),
+      escapeCsvCell(rec.tabSwitchCount ?? 0),
       escapeCsvCell(Number(rec.elapsedSeconds ?? 0).toFixed(1)),
       escapeCsvCell((Number(rec.avgTimeMs ?? 0) / 1000).toFixed(1)),
       escapeCsvCell(weakestLabel || 'None', { neutralizeFormula: true }),

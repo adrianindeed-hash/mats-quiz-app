@@ -131,7 +131,7 @@ function ExamQuestionCard({
     : 'bg-sky-500';
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-6 select-none">
       {/* Status & Timers (blind: NO score, NO clause reference) */}
       <div className="p-4 sm:p-5 rounded-2xl border bg-white border-slate-200/90 shadow-xs dark:bg-[#1b1f26] dark:border-zinc-800/90 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -183,8 +183,12 @@ function ExamQuestionCard({
         </div>
       </div>
 
-      {/* Question Card */}
-      <div className="p-6 sm:p-8 rounded-2xl border transition-all bg-white border-slate-200/90 shadow-lg shadow-slate-200/35 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20">
+      {/* Question Card (copy/context menu disabled during exam) */}
+      <div
+        onCopy={(e) => e.preventDefault()}
+        onContextMenu={(e) => e.preventDefault()}
+        className="p-6 sm:p-8 rounded-2xl border transition-all bg-white border-slate-200/90 shadow-lg shadow-slate-200/35 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20 select-none"
+      >
         <div className="flex items-center justify-between gap-2 mb-4">
           <span className="text-xs font-semibold px-3 py-1 rounded-full bg-slate-100/90 text-slate-600 border border-slate-200/80 dark:bg-[#242933] dark:text-zinc-300 dark:border-zinc-700/80">
             {question.volume}
@@ -251,7 +255,50 @@ export default function ExamScreen({
   secondsPerQuestion,
   participant,
   onRecordAnswer,
+  onTabSwitch,
 }) {
+  const onTabSwitchRef = useRef(onTabSwitch);
+  const lastSwitchAtRef = useRef(0);
+
+  useEffect(() => {
+    onTabSwitchRef.current = onTabSwitch;
+  }, [onTabSwitch]);
+
+  // Silent tab-switch / focus-loss tracking & accidental refresh guard
+  useEffect(() => {
+    const recordSwitch = () => {
+      const now = Date.now();
+      if (now - lastSwitchAtRef.current < 1000) return;
+      lastSwitchAtRef.current = now;
+      onTabSwitchRef.current?.();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        recordSwitch();
+      }
+    };
+
+    const handleBlur = () => {
+      recordSwitch();
+    };
+
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, []);
+
   const question = activeQuestions[currentIndex];
   if (!question) return null;
 

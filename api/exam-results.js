@@ -3,10 +3,12 @@ import { metric } from '@vercel/functions';
 import {
   BLOB_PREFIX,
   MAX_PAYLOAD_BYTES,
+  attachAttemptNumbers,
   buildStoredRecord,
   computeAggregateStats,
   isValidBlobPathname,
   summarizeRecord,
+  validateBatchPathnames,
   validateExamSubmission,
   verifyAdminAuth,
 } from '../lib/examServer.js';
@@ -87,10 +89,12 @@ export async function POST(request) {
     unitTag = validation.data.unit;
     const { pathname, record } = buildStoredRecord(validation.data);
 
+    // allowOverwrite keeps silent client retries idempotent on the same clientSubmissionId
     await put(pathname, JSON.stringify(record), {
       access: 'private',
       contentType: 'application/json',
       addRandomSuffix: false,
+      allowOverwrite: true,
     });
 
     metric('exam_results.submitted', 1, { outcome: 'success', unit: unitTag });
@@ -153,7 +157,7 @@ export async function GET(request) {
       (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
     );
 
-    const records = (
+    const rawRecords = (
       await readWithConcurrency(sortedBlobs, 15, async (blob) => {
         if (!isValidBlobPathname(blob.pathname)) return null;
         try {
@@ -168,7 +172,7 @@ export async function GET(request) {
       })
     ).filter(Boolean);
 
-    records.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
+    const records = attachAttemptNumbers(rawRecords);
     const summary = computeAggregateStats(records);
 
     metric('exam_results.admin_list', 1, { outcome: 'success' });
@@ -204,22 +208,66 @@ export async function DELETE(request) {
 
     const url = new URL(request.url);
     const pathname = url.searchParams.get('pathname');
-    if (!pathname || !isValidBlobPathname(pathname)) {
-      return jsonResponse({ error: 'Invalid record pathname.' }, 400);
+
+    if (pathname) {
+      if (!isValidBlobPathname(pathname)) {
+        return jsonResponse({ error: 'Invalid record pathname.' }, 400);
+      }
+
+      const found = await list({ prefix: pathname, limit: 5 });
+      const matched = (found.blobs || []).find((b) => b.pathname === pathname);
+      if (!matched) {
+        return jsonResponse({ error: 'Record not found.' }, 404);
+      }
+
+      await del(matched.url);
+      metric('exam_results.deleted', 1, { outcome: 'success' });
+      return jsonResponse({ ok: true, deleted: pathname, deletedCount: 1 }, 200);
     }
 
-    const found = await list({ prefix: pathname, limit: 5 });
-    const matched = (found.blobs || []).find((b) => b.pathname === pathname);
-    if (!matched) {
-      return jsonResponse({ error: 'Record not found.' }, 404);
+    // Batch delete via JSON body { pathnames: [...] }
+    let parsedBody;
+    try {
+      parsedBody = await request.json();
+    } catch {
+      return jsonResponse({ error: 'Provide ?pathname= or JSON body { pathnames: [...] }.' }, 400);
     }
 
-    await del(matched.url);
-    metric('exam_results.deleted', 1, { outcome: 'success' });
-    return jsonResponse({ ok: true, deleted: pathname }, 200);
+    const validation = validateBatchPathnames(parsedBody);
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.error }, 400);
+    }
+
+    const targetSet = new Set(validation.pathnames);
+    const matchedUrls = [];
+    const matchedPathnames = [];
+    let cursor;
+
+    do {
+      const page = await list({ prefix: BLOB_PREFIX, limit: 1000, cursor });
+      for (const blob of page.blobs || []) {
+        if (targetSet.has(blob.pathname)) {
+          matchedUrls.push(blob.url);
+          matchedPathnames.push(blob.pathname);
+          targetSet.delete(blob.pathname);
+        }
+      }
+      cursor = page.hasMore && targetSet.size > 0 ? page.cursor : undefined;
+    } while (cursor);
+
+    if (matchedUrls.length === 0) {
+      return jsonResponse({ error: 'No matching records found to delete.' }, 404);
+    }
+
+    await del(matchedUrls);
+    metric('exam_results.deleted', matchedUrls.length, { outcome: 'batch_success' });
+    return jsonResponse(
+      { ok: true, deletedCount: matchedUrls.length, deleted: matchedPathnames },
+      200
+    );
   } catch (err) {
     console.error('DELETE /api/exam-results failed:', err);
     metric('exam_results.deleted', 1, { outcome: 'error' });
-    return jsonResponse({ error: 'Failed to delete exam record.' }, 500);
+    return jsonResponse({ error: 'Failed to delete exam record(s).' }, 500);
   }
 }

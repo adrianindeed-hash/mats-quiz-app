@@ -18,12 +18,17 @@ import {
   Users,
   Award,
   TrendingUp,
+  Printer,
+  Calendar,
+  BookOpen,
 } from 'lucide-react';
 import { MATS_MODULES, ATS_UNITS } from '../data/modules.js';
+import { QUESTION_BANK } from '../data/index.js';
 import { exportExamResultsCsv, exportExamResultsJson, formatSeconds } from '../utils/quiz.js';
 
 const ADMIN_TOKEN_KEY = 'ats-sword:admin-token:v1';
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
+const QUESTION_BY_ID = new Map(QUESTION_BANK.map((q) => [q.id, q]));
 
 function readStoredToken() {
   try {
@@ -64,6 +69,23 @@ function unitBadgeClass(unit) {
   return 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30';
 }
 
+function tabSwitchBadgeClass(count) {
+  if (count >= 3) {
+    return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/35';
+  }
+  if (count >= 1) {
+    return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35';
+  }
+  return 'bg-slate-50 text-slate-500 border-slate-200 dark:bg-[#242933] dark:text-zinc-400 dark:border-zinc-700';
+}
+
+function toLocalDateStr(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export default function AdminDashboard({ onBack }) {
   const [token, setToken] = useState(readStoredToken);
   const [passcodeInput, setPasscodeInput] = useState('');
@@ -74,12 +96,20 @@ export default function AdminDashboard({ onBack }) {
 
   const [unitFilter, setUnitFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [firstAttemptOnly, setFirstAttemptOnly] = useState(false);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  const [selectedPaths, setSelectedPaths] = useState([]);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [confirmDeletePath, setConfirmDeletePath] = useState('');
   const [deletingPath, setDeletingPath] = useState('');
   const [actionError, setActionError] = useState('');
 
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailRecord, setDetailRecord] = useState(null);
+  const [detailSummary, setDetailSummary] = useState(null);
   const [detailFilter, setDetailFilter] = useState('all');
 
   const fetchRecords = useCallback(async (authToken) => {
@@ -103,6 +133,8 @@ export default function AdminDashboard({ onBack }) {
         return false;
       }
       setRecords(Array.isArray(data.records) ? data.records : []);
+      setSelectedPaths([]);
+      setConfirmBatchDelete(false);
       setIsAuthenticated(true);
       return true;
     } catch {
@@ -170,7 +202,9 @@ export default function AdminDashboard({ onBack }) {
     setToken('');
     setIsAuthenticated(false);
     setRecords([]);
+    setSelectedPaths([]);
     setDetailRecord(null);
+    setDetailSummary(null);
     setAuthError('');
   };
 
@@ -188,8 +222,12 @@ export default function AdminDashboard({ onBack }) {
         return;
       }
       setRecords((prev) => prev.filter((r) => r.pathname !== pathname));
+      setSelectedPaths((prev) => prev.filter((p) => p !== pathname));
       setConfirmDeletePath('');
-      if (detailRecord?.pathname === pathname) setDetailRecord(null);
+      if (detailRecord?.pathname === pathname) {
+        setDetailRecord(null);
+        setDetailSummary(null);
+      }
     } catch {
       setActionError('Gagal menghubungi server saat menghapus data.');
     } finally {
@@ -197,20 +235,55 @@ export default function AdminDashboard({ onBack }) {
     }
   };
 
-  const handleInspect = async (pathname) => {
+  const handleBatchDelete = async () => {
+    if (selectedPaths.length === 0) return;
+    setBatchDeleting(true);
+    setActionError('');
+    try {
+      const res = await fetch('/api/exam-results', {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ pathnames: selectedPaths }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error || `Gagal menghapus batch data (HTTP ${res.status}).`);
+        return;
+      }
+      const removed = new Set(Array.isArray(data.deleted) ? data.deleted : selectedPaths);
+      setRecords((prev) => prev.filter((r) => !removed.has(r.pathname)));
+      setSelectedPaths([]);
+      setConfirmBatchDelete(false);
+      if (detailRecord?.pathname && removed.has(detailRecord.pathname)) {
+        setDetailRecord(null);
+        setDetailSummary(null);
+      }
+    } catch {
+      setActionError('Gagal menghubungi server saat menghapus data terpilih.');
+    } finally {
+      setBatchDeleting(false);
+    }
+  };
+
+  const handleInspect = async (summaryRow) => {
     setDetailLoading(true);
     setDetailFilter('all');
     setActionError('');
     try {
-      const res = await fetch(`/api/exam-results?pathname=${encodeURIComponent(pathname)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetch(
+        `/api/exam-results?pathname=${encodeURIComponent(summaryRow.pathname)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.record) {
         setActionError(data.error || 'Gagal memuat detail peserta.');
         return;
       }
       setDetailRecord(data.record);
+      setDetailSummary(summaryRow);
     } catch {
       setActionError('Gagal menghubungi server saat memuat detail peserta.');
     } finally {
@@ -218,14 +291,72 @@ export default function AdminDashboard({ onBack }) {
     }
   };
 
+  const applyDatePreset = (preset) => {
+    if (preset === 'ALL') {
+      setDateFrom('');
+      setDateTo('');
+      return;
+    }
+    const now = new Date();
+    const to = toLocalDateStr(now);
+    const start = new Date(now);
+    if (preset === '7D') start.setDate(now.getDate() - 6);
+    if (preset === '30D') start.setDate(now.getDate() - 29);
+    setDateFrom(toLocalDateStr(start));
+    setDateTo(to);
+  };
+
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const fromMs = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
+    const toMs = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
+
     return records.filter((r) => {
       if (unitFilter !== 'ALL' && r.unit !== unitFilter) return false;
-      if (q && !(r.name || '').toLowerCase().includes(q)) return false;
+      if (firstAttemptOnly && r.attemptNumber && r.attemptNumber > 1) return false;
+      if (q) {
+        const nameHit = (r.name || '').toLowerCase().includes(q);
+        const branchHit = (r.branch || '').toLowerCase().includes(q);
+        if (!nameHit && !branchHit) return false;
+      }
+      if (fromMs !== null || toMs !== null) {
+        const ts = new Date(r.submittedAt).getTime();
+        if (!Number.isFinite(ts)) return false;
+        if (fromMs !== null && ts < fromMs) return false;
+        if (toMs !== null && ts > toMs) return false;
+      }
       return true;
     });
-  }, [records, unitFilter, searchQuery]);
+  }, [records, unitFilter, firstAttemptOnly, searchQuery, dateFrom, dateTo]);
+
+  const filteredPathsSet = useMemo(
+    () => new Set(filteredRecords.map((r) => r.pathname).filter(Boolean)),
+    [filteredRecords]
+  );
+
+  const visibleSelectedPaths = useMemo(
+    () => selectedPaths.filter((p) => filteredPathsSet.has(p)),
+    [selectedPaths, filteredPathsSet]
+  );
+
+  const allFilteredSelected =
+    filteredRecords.length > 0 && visibleSelectedPaths.length === filteredRecords.length;
+
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      setSelectedPaths([]);
+      setConfirmBatchDelete(false);
+    } else {
+      setSelectedPaths(filteredRecords.map((r) => r.pathname).filter(Boolean));
+    }
+  };
+
+  const toggleSelectOne = (pathname) => {
+    setConfirmBatchDelete(false);
+    setSelectedPaths((prev) =>
+      prev.includes(pathname) ? prev.filter((p) => p !== pathname) : [...prev, pathname]
+    );
+  };
 
   const stats = useMemo(() => {
     const list = filteredRecords;
@@ -243,6 +374,8 @@ export default function AdminDashboard({ onBack }) {
     const modMap = new Map(
       MODULE_IDS.map((id) => [id, { id, total: 0, wrong: 0, correct: 0 }])
     );
+
+    const qErrorMap = new Map();
 
     for (const r of list) {
       const pct = Number(r.scorePct) || 0;
@@ -265,6 +398,16 @@ export default function AdminDashboard({ onBack }) {
         entry.correct += Number(m.correct) || 0;
         modMap.set(m.id, entry);
       }
+
+      const outcomes = r.questionOutcomes;
+      if (outcomes && typeof outcomes === 'object') {
+        for (const [qId, isOk] of Object.entries(outcomes)) {
+          const entry = qErrorMap.get(qId) || { id: qId, attempts: 0, wrong: 0 };
+          entry.attempts += 1;
+          if (!isOk) entry.wrong += 1;
+          qErrorMap.set(qId, entry);
+        }
+      }
     }
 
     const moduleErrors = Array.from(modMap.values())
@@ -275,6 +418,21 @@ export default function AdminDashboard({ onBack }) {
       .sort((a, b) => b.wrong - a.wrong || b.errorRatePct - a.errorRatePct);
 
     const maxWrong = moduleErrors.reduce((max, m) => Math.max(max, m.wrong), 0);
+
+    const topMissedQuestions = Array.from(qErrorMap.values())
+      .filter((q) => q.wrong > 0)
+      .map((q) => {
+        const meta = QUESTION_BY_ID.get(q.id);
+        return {
+          ...q,
+          errorRatePct: q.attempts > 0 ? Math.round((q.wrong / q.attempts) * 100) : 0,
+          module: meta?.module || '-',
+          reference: meta?.reference || '-',
+          question: meta?.question || '(Soal tidak ditemukan di bank lokal)',
+        };
+      })
+      .sort((a, b) => b.wrong - a.wrong || b.errorRatePct - a.errorRatePct)
+      .slice(0, 10);
 
     return {
       total,
@@ -293,6 +451,7 @@ export default function AdminDashboard({ onBack }) {
       }),
       moduleErrors,
       maxWrong,
+      topMissedQuestions,
     };
   }, [filteredRecords]);
 
@@ -381,7 +540,7 @@ export default function AdminDashboard({ onBack }) {
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400 mb-1 cursor-pointer"
+            className="print:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400 mb-1 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Kembali ke Kuis</span>
@@ -391,10 +550,13 @@ export default function AdminDashboard({ onBack }) {
           </h1>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
             Data tersimpan di Vercel Private Blob • {records.length} total submission
+            {filteredRecords.length !== records.length
+              ? ` (${filteredRecords.length} tampil sesuai filter)`
+              : ''}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="print:hidden flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => fetchRecords(token)}
@@ -411,7 +573,7 @@ export default function AdminDashboard({ onBack }) {
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export CSV (Excel)</span>
+            <span>Export CSV</span>
           </button>
           <button
             type="button"
@@ -421,6 +583,14 @@ export default function AdminDashboard({ onBack }) {
           >
             <FileJson className="w-3.5 h-3.5" />
             <span>JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold bg-white border-slate-200 text-slate-700 hover:bg-slate-50 dark:bg-[#1e222a] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print / PDF</span>
           </button>
           <button
             type="button"
@@ -444,38 +614,90 @@ export default function AdminDashboard({ onBack }) {
       )}
 
       {/* Filter Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {['ALL', 'TWR', 'APP', 'ACC'].map((u) => (
-            <button
-              key={u}
-              type="button"
-              onClick={() => setUnitFilter(u)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                unitFilter === u
-                  ? 'bg-sky-600 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#242933] dark:text-zinc-300'
-              }`}
-            >
-              {u}
-            </button>
-          ))}
+      <div className="print:hidden p-4 rounded-2xl border bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['ALL', 'TWR', 'APP', 'ACC'].map((u) => (
+              <button
+                key={u}
+                type="button"
+                onClick={() => setUnitFilter(u)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  unitFilter === u
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#242933] dark:text-zinc-300'
+                }`}
+              >
+                {u}
+              </button>
+            ))}
+
+            <label className="ml-1 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer select-none bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#242933] dark:border-zinc-700 dark:text-zinc-200">
+              <input
+                type="checkbox"
+                checked={firstAttemptOnly}
+                onChange={(e) => setFirstAttemptOnly(e.target.checked)}
+                className="w-3.5 h-3.5 accent-indigo-600 cursor-pointer"
+              />
+              <span>Percobaan Pertama Saja</span>
+            </label>
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama atau cabang..."
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border text-xs bg-slate-50 border-slate-200 text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/40 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100"
+            />
+          </div>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama peserta..."
-            className="w-full pl-9 pr-3 py-1.5 rounded-lg border text-xs bg-slate-50 border-slate-200 text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/40 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100"
-          />
+        {/* Date Range Filter Row */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800/80">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+            <Calendar className="w-3.5 h-3.5" />
+            Periode:
+          </span>
+          {[
+            { id: 'ALL', label: 'Semua' },
+            { id: 'TODAY', label: 'Hari Ini' },
+            { id: '7D', label: '7 Hari' },
+            { id: '30D', label: '30 Hari' },
+          ].map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => applyDatePreset(p.id)}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold border bg-slate-50 border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 dark:bg-[#242933] dark:border-zinc-700 dark:text-zinc-300 cursor-pointer"
+            >
+              {p.label}
+            </button>
+          ))}
+          <div className="flex items-center gap-1.5 ml-auto text-[11px]">
+            <input
+              type="date"
+              aria-label="Tanggal mulai"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="px-2 py-1 rounded-md border bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-200"
+            />
+            <span className="text-slate-400">—</span>
+            <input
+              type="date"
+              aria-label="Tanggal akhir"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="px-2 py-1 rounded-md border bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-200"
+            />
+          </div>
         </div>
       </div>
 
       {/* Aggregate KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="print-avoid-break grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="p-4 rounded-2xl border bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800">
           <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
             <Users className="w-3.5 h-3.5 text-sky-500" />
@@ -515,7 +737,7 @@ export default function AdminDashboard({ onBack }) {
       </div>
 
       {/* Unit Comparison & Global Weakest Modules */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="print-avoid-break grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="p-5 rounded-2xl border bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800 space-y-3">
           <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
             Perbandingan per Unit (TWR / APP / ACC)
@@ -526,7 +748,11 @@ export default function AdminDashboard({ onBack }) {
                 key={u.id}
                 className="p-3 rounded-xl border bg-slate-50/80 border-slate-200/80 dark:bg-[#21262f] dark:border-zinc-800"
               >
-                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${unitBadgeClass(u.id)}`}>
+                <span
+                  className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${unitBadgeClass(
+                    u.id
+                  )}`}
+                >
                   {u.id}
                 </span>
                 <div className="text-lg font-extrabold mt-1.5 text-slate-900 dark:text-zinc-100">
@@ -570,18 +796,103 @@ export default function AdminDashboard({ onBack }) {
         </div>
       </div>
 
+      {/* Top 10 Most-Missed Specific Questions (Item Analysis) */}
+      <div className="print-avoid-break p-5 rounded-2xl border bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-rose-500" />
+            <span>Top 10 Soal &amp; Klausul MATS Paling Sering Salah</span>
+          </h2>
+          <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+            Bahan refresher briefing / safety meeting
+          </span>
+        </div>
+
+        {stats.topMissedQuestions.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-zinc-400 py-4 text-center">
+            Belum ada data item analysis pada filter saat ini.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+            {stats.topMissedQuestions.map((item, idx) => (
+              <div key={item.id} className="py-3 flex flex-col sm:flex-row sm:items-start gap-2.5">
+                <span className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-lg bg-rose-50 text-rose-700 text-xs font-extrabold border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">
+                  {idx + 1}
+                </span>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-bold text-slate-700 dark:text-zinc-200">
+                      {item.module}
+                    </span>
+                    <span className="font-mono px-2 py-0.5 rounded bg-sky-50 text-sky-700 dark:bg-sky-500/12 dark:text-sky-300">
+                      {item.reference} • {item.id}
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-slate-800 dark:text-zinc-200">
+                    {item.question}
+                  </p>
+                </div>
+                <div className="shrink-0 sm:text-right">
+                  <div className="text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                    {item.wrong} salah / {item.attempts}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
+                    {item.errorRatePct}% error rate
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Submissions Table */}
       <div className="rounded-2xl border overflow-hidden bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800">
-        <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-zinc-800 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
             Daftar Peserta ({filteredRecords.length})
           </h2>
-          {detailLoading && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-sky-600 dark:text-sky-400">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Memuat detail...
-            </span>
-          )}
+
+          <div className="print:hidden flex flex-wrap items-center gap-2">
+            {detailLoading && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-sky-600 dark:text-sky-400">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Memuat detail...
+              </span>
+            )}
+            {visibleSelectedPaths.length > 0 && !confirmBatchDelete && (
+              <button
+                type="button"
+                onClick={() => setConfirmBatchDelete(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus Terpilih ({visibleSelectedPaths.length})</span>
+              </button>
+            )}
+            {confirmBatchDelete && (
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-rose-50 border border-rose-200 dark:bg-rose-950/40 dark:border-rose-500/40 text-xs">
+                <span className="font-semibold text-rose-700 dark:text-rose-300">
+                  Hapus {visibleSelectedPaths.length} data?
+                </span>
+                <button
+                  type="button"
+                  disabled={batchDeleting}
+                  onClick={handleBatchDelete}
+                  className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {batchDeleting ? 'Menghapus...' : 'Ya, Hapus'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmBatchDelete(false)}
+                  className="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 dark:bg-[#242933] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {filteredRecords.length === 0 ? (
@@ -593,14 +904,24 @@ export default function AdminDashboard({ onBack }) {
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider dark:bg-[#21262f] dark:text-zinc-400">
                 <tr>
-                  <th className="px-4 py-3">Waktu</th>
-                  <th className="px-4 py-3">Nama</th>
-                  <th className="px-4 py-3">Unit</th>
-                  <th className="px-4 py-3">Skor</th>
-                  <th className="px-4 py-3">Timeout</th>
-                  <th className="px-4 py-3">Avg / Q</th>
-                  <th className="px-4 py-3">Paling Banyak Salah</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
+                  <th className="print:hidden px-3 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Pilih semua peserta"
+                      checked={allFilteredSelected}
+                      onChange={toggleSelectAll}
+                      className="w-3.5 h-3.5 accent-sky-600 cursor-pointer"
+                    />
+                  </th>
+                  <th className="px-3 py-3">Waktu</th>
+                  <th className="px-3 py-3">Nama &amp; Cabang</th>
+                  <th className="px-3 py-3">Unit</th>
+                  <th className="px-3 py-3">Skor</th>
+                  <th className="px-3 py-3">Timeout</th>
+                  <th className="px-3 py-3">Tab Switch</th>
+                  <th className="px-3 py-3">Avg / Q</th>
+                  <th className="px-3 py-3">Top Miss</th>
+                  <th className="print:hidden px-3 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
@@ -609,18 +930,47 @@ export default function AdminDashboard({ onBack }) {
                     .map((w) => w.shortLabel || w.id)
                     .join(', ');
                   const isConfirming = confirmDeletePath === rec.pathname;
+                  const isSelected = visibleSelectedPaths.includes(rec.pathname);
+                  const tabSwitches = Number(rec.tabSwitchCount) || 0;
                   return (
                     <tr
                       key={rec.pathname || rec.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-[#21262f]/60"
+                      className={`hover:bg-slate-50/70 dark:hover:bg-[#21262f]/60 ${
+                        isSelected ? 'bg-sky-50/50 dark:bg-sky-500/5' : ''
+                      }`}
                     >
-                      <td className="px-4 py-3 whitespace-nowrap text-slate-500 dark:text-zinc-400">
+                      <td className="print:hidden px-3 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Pilih ${rec.name}`}
+                          checked={isSelected}
+                          onChange={() => toggleSelectOne(rec.pathname)}
+                          className="w-3.5 h-3.5 accent-sky-600 cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap text-slate-500 dark:text-zinc-400">
                         {formatDateTime(rec.submittedAt)}
                       </td>
-                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-zinc-100">
-                        {rec.name}
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
+                          <span>{rec.name}</span>
+                          <span
+                            className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
+                              rec.attemptNumber > 1
+                                ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                                : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-[#242933] dark:text-zinc-400 dark:border-zinc-700'
+                            }`}
+                          >
+                            #{rec.attemptNumber || 1}
+                          </span>
+                        </div>
+                        {rec.branch && (
+                          <div className="text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                            {rec.branch}
+                          </div>
+                        )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <span
                           className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${unitBadgeClass(
                             rec.unit
@@ -629,7 +979,7 @@ export default function AdminDashboard({ onBack }) {
                           {rec.unit}
                         </span>
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         <span
                           className={`font-bold ${
                             rec.passed
@@ -640,20 +990,29 @@ export default function AdminDashboard({ onBack }) {
                           {rec.score}/{rec.totalQuestions} ({rec.scorePct}%)
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-amber-600 dark:text-amber-400">
+                      <td className="px-3 py-3 font-mono text-amber-600 dark:text-amber-400">
                         {rec.timedOutCount || 0}
                       </td>
-                      <td className="px-4 py-3 font-mono text-slate-700 dark:text-zinc-300">
+                      <td className="px-3 py-3">
+                        <span
+                          className={`inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${tabSwitchBadgeClass(
+                            tabSwitches
+                          )}`}
+                        >
+                          {tabSwitches}×
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 font-mono text-slate-700 dark:text-zinc-300">
                         {formatSeconds(rec.avgTimeMs)}
                       </td>
-                      <td className="px-4 py-3 text-rose-600 dark:text-rose-400 font-medium">
+                      <td className="px-3 py-3 text-rose-600 dark:text-rose-400 font-medium">
                         {weakest || '—'}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right">
+                      <td className="print:hidden px-3 py-3 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleInspect(rec.pathname)}
+                            onClick={() => handleInspect(rec)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold bg-white border-slate-200 text-sky-700 hover:bg-sky-50 dark:bg-[#242933] dark:border-zinc-700 dark:text-sky-300 cursor-pointer"
                           >
                             <Eye className="w-3 h-3" />
@@ -702,7 +1061,10 @@ export default function AdminDashboard({ onBack }) {
       {detailRecord && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          onClick={() => setDetailRecord(null)}
+          onClick={() => {
+            setDetailRecord(null);
+            setDetailSummary(null);
+          }}
         >
           <div
             role="dialog"
@@ -727,6 +1089,14 @@ export default function AdminDashboard({ onBack }) {
                   >
                     {detailRecord.unit}
                   </span>
+                  {detailRecord.branch && (
+                    <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                      • {detailRecord.branch}
+                    </span>
+                  )}
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border bg-slate-100 text-slate-600 border-slate-200 dark:bg-[#242933] dark:text-zinc-300 dark:border-zinc-700">
+                    Attempt #{detailSummary?.attemptNumber || 1}
+                  </span>
                   <span
                     className={`text-xs font-bold ${
                       detailRecord.passed
@@ -738,14 +1108,18 @@ export default function AdminDashboard({ onBack }) {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  {formatDateTime(detailRecord.submittedAt)} • Avg {formatSeconds(detailRecord.avgTimeMs)}/Q •{' '}
-                  {detailRecord.timedOutCount || 0} timed out
+                  {formatDateTime(detailRecord.submittedAt)} • Avg{' '}
+                  {formatSeconds(detailRecord.avgTimeMs)}/Q • {detailRecord.timedOutCount || 0}{' '}
+                  timed out • Tab switch: {detailRecord.tabSwitchCount || 0}×
                 </p>
               </div>
               <button
                 type="button"
                 aria-label="Close detail dialog"
-                onClick={() => setDetailRecord(null)}
+                onClick={() => {
+                  setDetailRecord(null);
+                  setDetailSummary(null);
+                }}
                 className="p-2 rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-500 hover:text-slate-900 dark:hover:text-zinc-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -757,15 +1131,21 @@ export default function AdminDashboard({ onBack }) {
                 { id: 'all', label: `All (${(detailRecord.answers || []).length})` },
                 {
                   id: 'incorrect',
-                  label: `Incorrect (${(detailRecord.answers || []).filter((a) => !a.isCorrect).length})`,
+                  label: `Incorrect (${
+                    (detailRecord.answers || []).filter((a) => !a.isCorrect).length
+                  })`,
                 },
                 {
                   id: 'timeout',
-                  label: `Timed Out (${(detailRecord.answers || []).filter((a) => a.timedOut).length})`,
+                  label: `Timed Out (${
+                    (detailRecord.answers || []).filter((a) => a.timedOut).length
+                  })`,
                 },
                 {
                   id: 'correct',
-                  label: `Correct (${(detailRecord.answers || []).filter((a) => a.isCorrect).length})`,
+                  label: `Correct (${
+                    (detailRecord.answers || []).filter((a) => a.isCorrect).length
+                  })`,
                 },
               ].map((t) => (
                 <button
@@ -789,50 +1169,63 @@ export default function AdminDashboard({ onBack }) {
                   Tidak ada item pada filter ini.
                 </p>
               ) : (
-                detailAnswers.map((a, idx) => (
-                  <div
-                    key={`${a.questionId}-${idx}`}
-                    className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
-                      a.isCorrect
-                        ? 'bg-emerald-50/40 border-emerald-200/80 dark:bg-emerald-950/15 dark:border-emerald-500/25'
-                        : a.timedOut
-                        ? 'bg-amber-50/50 border-amber-200 dark:bg-amber-950/15 dark:border-amber-500/30'
-                        : 'bg-rose-50/40 border-rose-200/80 dark:bg-rose-950/15 dark:border-rose-500/25'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 font-bold">
-                        {a.isCorrect ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                        ) : a.timedOut ? (
-                          <Timer className="w-3.5 h-3.5 text-amber-500" />
-                        ) : (
-                          <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                        )}
-                        {a.module} • {a.isCorrect ? 'Correct' : a.timedOut ? 'Timed Out' : 'Incorrect'} •{' '}
-                        <span className="font-mono">{formatSeconds(a.timeSpentMs)}</span>
-                      </span>
-                      <span className="font-mono text-[11px] text-sky-700 dark:text-sky-300">
-                        {a.reference} • {a.questionId}
-                      </span>
-                    </div>
-                    <p className="font-semibold text-slate-900 dark:text-zinc-100">{a.question}</p>
-                    <div>
-                      <span className="text-slate-500 dark:text-zinc-400">Answer: </span>
-                      <span className="font-medium">
-                        {a.timedOut || a.selectedText === null ? 'Timed Out — No Answer' : a.selectedText}
-                      </span>
-                    </div>
-                    {!a.isCorrect && (
-                      <div>
-                        <span className="text-slate-500 dark:text-zinc-400">Correct: </span>
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                          {a.correctText}
+                detailAnswers.map((a, idx) => {
+                  const rationale = a.explanation || QUESTION_BY_ID.get(a.questionId)?.explanation;
+                  return (
+                    <div
+                      key={`${a.questionId}-${idx}`}
+                      className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+                        a.isCorrect
+                          ? 'bg-emerald-50/40 border-emerald-200/80 dark:bg-emerald-950/15 dark:border-emerald-500/25'
+                          : a.timedOut
+                          ? 'bg-amber-50/50 border-amber-200 dark:bg-amber-950/15 dark:border-amber-500/30'
+                          : 'bg-rose-50/40 border-rose-200/80 dark:bg-rose-950/15 dark:border-rose-500/25'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-bold">
+                          {a.isCorrect ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : a.timedOut ? (
+                            <Timer className="w-3.5 h-3.5 text-amber-500" />
+                          ) : (
+                            <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                          )}
+                          {a.module} •{' '}
+                          {a.isCorrect ? 'Correct' : a.timedOut ? 'Timed Out' : 'Incorrect'} •{' '}
+                          <span className="font-mono">{formatSeconds(a.timeSpentMs)}</span>
+                        </span>
+                        <span className="font-mono text-[11px] text-sky-700 dark:text-sky-300">
+                          {a.reference} • {a.questionId}
                         </span>
                       </div>
-                    )}
-                  </div>
-                ))
+                      <p className="font-semibold text-slate-900 dark:text-zinc-100">
+                        {a.question}
+                      </p>
+                      <div>
+                        <span className="text-slate-500 dark:text-zinc-400">Answer: </span>
+                        <span className="font-medium">
+                          {a.timedOut || a.selectedText === null
+                            ? 'Timed Out — No Answer'
+                            : a.selectedText}
+                        </span>
+                      </div>
+                      {!a.isCorrect && (
+                        <div>
+                          <span className="text-slate-500 dark:text-zinc-400">Correct: </span>
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                            {a.correctText}
+                          </span>
+                        </div>
+                      )}
+                      {rationale && (
+                        <div className="pt-1 text-[11px] text-slate-600 dark:text-zinc-300">
+                          <strong>Rationale:</strong> {rationale}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>

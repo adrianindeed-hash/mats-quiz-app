@@ -5,10 +5,12 @@ import {
   DEFAULT_ENABLED_MODULES,
   DEFAULT_MODULE_WEIGHTS,
   EXAM_CONFIG,
+  EXAM_STRATIFIED_QUOTAS,
   ATS_UNITS,
 } from './data/modules.js';
 import { QUESTION_BANK } from './data/index.js';
 import {
+  buildStratifiedExamQuestions,
   shuffleArray,
   distributeEqually,
   filterQuestionPool,
@@ -19,6 +21,11 @@ import {
   rebalanceWeightsOnToggle,
   ensureBalancedWeights,
 } from './utils/quiz.js';
+import {
+  compactAnswersForUpload,
+  flushPendingSubmissions,
+  submitExamSilently,
+} from './utils/examSync.js';
 import { useTheme } from './hooks/useTheme.js';
 import { usePwaInstall } from './hooks/usePwaInstall.js';
 import Header from './components/Header.jsx';
@@ -35,10 +42,28 @@ const LOCAL_EXAM_HISTORY_KEY = 'ats-sword:local-exam-history:v1';
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_UNIT_IDS = new Set(ATS_UNITS.map((u) => u.id));
 
+function isRekapHash() {
+  return window.location.hash.toLowerCase() === '#rekap';
+}
+
+function generateClientUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
 function loadSavedConfig() {
   const defaults = {
     enabledModules: DEFAULT_ENABLED_MODULES,
-    moduleWeights: ensureBalancedWeights(MODULE_IDS, DEFAULT_ENABLED_MODULES, DEFAULT_MODULE_WEIGHTS),
+    moduleWeights: ensureBalancedWeights(
+      MODULE_IDS,
+      DEFAULT_ENABLED_MODULES,
+      DEFAULT_MODULE_WEIGHTS
+    ),
     selectedDifficulty: 'ALL',
     onlyAmendment2026: false,
     sessionSize: 20,
@@ -67,13 +92,14 @@ function loadSavedConfig() {
 }
 
 function loadSavedParticipant() {
-  const defaults = { name: '', unit: '' };
+  const defaults = { name: '', branch: '', unit: '' };
   try {
     const raw = window.localStorage.getItem(PARTICIPANT_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     return {
       name: typeof parsed.name === 'string' ? parsed.name.slice(0, 80) : '',
+      branch: typeof parsed.branch === 'string' ? parsed.branch.slice(0, 60) : '',
       unit: VALID_UNIT_IDS.has(parsed.unit) ? parsed.unit : '',
     };
   } catch {
@@ -104,7 +130,7 @@ export default function App() {
 
   const [config, setConfig] = useState(loadSavedConfig);
   const [configError, setConfigError] = useState('');
-  const [screen, setScreen] = useState('welcome'); // 'welcome' | 'quiz' | 'exam' | 'results' | 'admin'
+  const [screen, setScreen] = useState(() => (isRekapHash() ? 'admin' : 'welcome')); // 'welcome' | 'quiz' | 'exam' | 'results' | 'admin'
   const [quizMode, setQuizMode] = useState('practice'); // 'exam' | 'practice'
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
@@ -118,14 +144,14 @@ export default function App() {
   const [answerHistory, setAnswerHistory] = useState([]);
   const [finalElapsedSeconds, setFinalElapsedSeconds] = useState(0);
 
-  // Cloud save state for Exam Mode
-  const [saveStatus, setSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
-  const [saveError, setSaveError] = useState('');
-  const [savedRecordId, setSavedRecordId] = useState('');
-
   const elapsedRef = useRef(0);
   const examStartedAtRef = useRef(0);
-  const lastExamPayloadRef = useRef(null);
+  const tabSwitchCountRef = useRef(0);
+  const screenRef = useRef(screen);
+
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
 
   useEffect(() => {
     try {
@@ -147,6 +173,27 @@ export default function App() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [screen, currentIndex, sessionKey]);
 
+  // Flush any queued offline exam submissions quietly on load and reconnect
+  useEffect(() => {
+    flushPendingSubmissions();
+    const handleOnline = () => {
+      flushPendingSubmissions();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, []);
+
+  // Hidden #rekap hash listener
+  useEffect(() => {
+    const handleHashChange = () => {
+      if (isRekapHash() && screenRef.current !== 'quiz' && screenRef.current !== 'exam') {
+        setScreen('admin');
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
   const allocationPreview = useMemo(
     () =>
       computeAllocation({
@@ -167,29 +214,6 @@ export default function App() {
     ]
   );
 
-  const submitExamResult = useCallback(async (payload) => {
-    setSaveStatus('saving');
-    setSaveError('');
-    try {
-      const res = await fetch('/api/exam-results', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setSaveStatus('error');
-        setSaveError(data.error || `Gagal menyimpan (HTTP ${res.status})`);
-        return;
-      }
-      setSaveStatus('saved');
-      setSavedRecordId(data.id || '');
-    } catch {
-      setSaveStatus('error');
-      setSaveError('Offline / server tidak terjangkau (tersimpan lokal)');
-    }
-  }, []);
-
   const launchPreparedSession = useCallback((items, mode) => {
     const prepared = shuffleArray(items).map((q) => ({
       ...q,
@@ -197,11 +221,8 @@ export default function App() {
     }));
     elapsedRef.current = 0;
     examStartedAtRef.current = performance.now();
-    lastExamPayloadRef.current = null;
+    tabSwitchCountRef.current = 0;
     setFinalElapsedSeconds(0);
-    setSaveStatus('idle');
-    setSaveError('');
-    setSavedRecordId('');
     setSessionKey((k) => k + 1);
     setActiveQuestions(prepared);
     setCurrentIndex(0);
@@ -226,7 +247,11 @@ export default function App() {
     }
 
     setExamError('');
-    const selected = shuffleArray(QUESTION_BANK).slice(0, EXAM_CONFIG.totalQuestions);
+    const selected = buildStratifiedExamQuestions(
+      QUESTION_BANK,
+      EXAM_STRATIFIED_QUOTAS,
+      EXAM_CONFIG.totalQuestions
+    );
     launchPreparedSession(selected, 'exam');
   }, [participant.name, participant.unit, launchPreparedSession]);
 
@@ -319,6 +344,10 @@ export default function App() {
     }
   }, [currentIndex, activeQuestions.length]);
 
+  const handleTabSwitch = useCallback(() => {
+    tabSwitchCountRef.current += 1;
+  }, []);
+
   const handleRecordExamAnswer = useCallback(
     (entry) => {
       const nextHistory = [...answerHistory, entry];
@@ -339,56 +368,56 @@ export default function App() {
           EXAM_CONFIG.passingScorePct
         );
         const payload = {
+          clientSubmissionId: generateClientUuid(),
+          clientCompletedAt: new Date().toISOString(),
           name: participant.name.trim(),
+          branch: participant.branch.trim(),
           unit: participant.unit,
           totalQuestions: analytics.totalQuestions,
           score: analytics.correctCount,
           timedOutCount: analytics.timedOutCount,
+          tabSwitchCount: tabSwitchCountRef.current,
           elapsedSeconds: elapsedSecs,
           avgTimeMs: analytics.avgTimeMs,
           avgAnsweredTimeMs: analytics.avgAnsweredTimeMs,
           moduleBreakdown: analytics.moduleBreakdown,
           weakestModules: analytics.weakestModules,
-          answers: nextHistory,
+          answers: compactAnswersForUpload(nextHistory),
         };
 
-        lastExamPayloadRef.current = payload;
         appendLocalExamBackup(payload);
         setFinalElapsedSeconds(elapsedSecs);
         setScreen('results');
-        submitExamResult(payload);
+        submitExamSilently(payload);
       }
     },
-    [answerHistory, score, currentIndex, activeQuestions.length, participant, submitExamResult]
+    [answerHistory, score, currentIndex, activeQuestions.length, participant]
   );
-
-  const handleRetrySave = useCallback(() => {
-    if (lastExamPayloadRef.current) {
-      submitExamResult(lastExamPayloadRef.current);
-    }
-  }, [submitExamResult]);
 
   const handleLogoClick = useCallback(() => {
     if (screen === 'quiz' || screen === 'exam') {
       setShowExitConfirm(true);
     } else {
+      if (isRekapHash()) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
       setScreen('welcome');
     }
   }, [screen]);
 
-  const handleOpenAdmin = useCallback(() => {
-    if (screen === 'quiz' || screen === 'exam') {
-      setShowExitConfirm(true);
-    } else {
-      setScreen('admin');
+  const handleBackFromAdmin = useCallback(() => {
+    if (isRekapHash()) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
-  }, [screen]);
+    setScreen('welcome');
+  }, []);
 
   const handleExportJson = useCallback(() => {
     exportQuestionBankJson(QUESTION_BANK, MATS_METADATA);
   }, []);
 
   const isExamActive = screen === 'exam';
+  const allowSecretTap = screen === 'welcome' || screen === 'results';
 
   return (
     <div className="min-h-screen transition-colors duration-300 font-sans selection:bg-sky-500 selection:text-white bg-[#f8fafc] text-slate-800 dark:bg-[#14171c] dark:text-zinc-200">
@@ -400,8 +429,9 @@ export default function App() {
         isOfflineReady={isOfflineReady}
         onInstallClick={handleInstallClick}
         onExportJson={handleExportJson}
-        onOpenAdmin={handleOpenAdmin}
         onLogoClick={handleLogoClick}
+        allowSecretTap={allowSecretTap}
+        onSecretAdminOpen={() => setScreen('admin')}
       />
 
       <InstallModal
@@ -566,6 +596,7 @@ export default function App() {
             secondsPerQuestion={EXAM_CONFIG.secondsPerQuestion}
             participant={participant}
             onRecordAnswer={handleRecordExamAnswer}
+            onTabSwitch={handleTabSwitch}
           />
         )}
 
@@ -573,10 +604,6 @@ export default function App() {
           <ResultsScreen
             mode={quizMode}
             participant={participant}
-            saveStatus={saveStatus}
-            saveError={saveError}
-            savedRecordId={savedRecordId}
-            onRetrySave={handleRetrySave}
             totalQuestions={activeQuestions.length}
             score={score}
             elapsedSeconds={finalElapsedSeconds}
@@ -587,7 +614,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'admin' && <AdminDashboard onBack={() => setScreen('welcome')} />}
+        {screen === 'admin' && <AdminDashboard onBack={handleBackFromAdmin} />}
       </main>
     </div>
   );

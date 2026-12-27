@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { QUESTION_BANK } from '../src/data/index.js';
-import { DEFAULT_ENABLED_MODULES, DEFAULT_MODULE_WEIGHTS, MATS_MODULES } from '../src/data/modules.js';
 import {
+  DEFAULT_ENABLED_MODULES,
+  DEFAULT_MODULE_WEIGHTS,
+  EXAM_STRATIFIED_QUOTAS,
+  MATS_MODULES,
+} from '../src/data/modules.js';
+import {
+  buildStratifiedExamQuestions,
   buildUniqueQuestionBank,
   computeAllocation,
   computeExamAnalytics,
@@ -387,19 +393,46 @@ describe('Quiz utility functions', () => {
     });
   });
 
+  describe('buildStratifiedExamQuestions', () => {
+    it('picks exact 50 unique questions matching per-module quotas 5/6/6/9/8/8/8', () => {
+      const selected = buildStratifiedExamQuestions(QUESTION_BANK, EXAM_STRATIFIED_QUOTAS, 50);
+      expect(selected).toHaveLength(50);
+
+      const ids = new Set(selected.map((q) => q.id));
+      expect(ids.size).toBe(50);
+
+      const counts = {};
+      for (const q of selected) {
+        counts[q.module] = (counts[q.module] || 0) + 1;
+      }
+      expect(counts).toEqual({
+        'Part 1': 5,
+        'Part 2': 6,
+        'Vol. I': 6,
+        'Vol. II': 9,
+        'Vol. III': 8,
+        'Vol. IV': 8,
+        'Vol. V': 8,
+      });
+    });
+  });
+
   describe('formatExamResultsCsv', () => {
-    it('outputs UTF-8 BOM, RFC-4180 quoting, and neutralizes CSV formula injection', () => {
+    it('outputs UTF-8 BOM, Branch/Attempt/Tab Switches columns, RFC-4180 quoting, and formula neutralization', () => {
       const csv = formatExamResultsCsv(
         [
           {
             submittedAt: '2026-12-26T05:00:00.000Z',
             name: '=cmd|"/C calc"!A0',
+            branch: '+JATSC',
             unit: 'TWR',
+            attemptNumber: 2,
             score: 40,
             totalQuestions: 50,
             scorePct: 80,
             passed: true,
             timedOutCount: 1,
+            tabSwitchCount: 3,
             elapsedSeconds: 310.4,
             avgTimeMs: 6200,
             weakestModules: [{ id: 'Vol. II', shortLabel: 'Vol. II' }],
@@ -410,8 +443,10 @@ describe('Quiz utility functions', () => {
       );
 
       expect(csv.startsWith('\uFEFF')).toBe(true);
+      expect(csv).toContain('Branch,Unit,Attempt #');
+      expect(csv).toContain('Tab Switches');
       expect(csv).toContain(`"'=cmd|""/C calc""!A0"`);
-      expect(csv).toContain('TWR,40,50,80%,PASS,1,310.4,6.2,Vol. II,5/5,-');
+      expect(csv).toContain("'+JATSC,TWR,2,40,50,80%,PASS,1,3,310.4,6.2,Vol. II,5/5,-");
     });
   });
 });

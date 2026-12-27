@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  attachAttemptNumbers,
   buildStoredRecord,
   computeAggregateStats,
   isValidBlobPathname,
   summarizeRecord,
+  validateBatchPathnames,
   validateExamSubmission,
   verifyAdminAuth,
 } from '../lib/examServer.js';
@@ -34,16 +36,37 @@ describe('Exam Server Helpers (lib/examServer.js)', () => {
     });
   });
 
+  describe('validateBatchPathnames', () => {
+    it('deduplicates valid pathnames and rejects empty or invalid lists', () => {
+      const p1 = 'exam-results/2026-12-26T05-00-00-000Z_1111.json';
+      const p2 = 'exam-results/2026-12-26T05-00-01-000Z_2222.json';
+      const ok = validateBatchPathnames({ pathnames: [p1, p2, p1] });
+      expect(ok.ok).toBe(true);
+      expect(ok.pathnames).toEqual([p1, p2]);
+
+      expect(validateBatchPathnames(null).ok).toBe(false);
+      expect(validateBatchPathnames({ pathnames: [] }).ok).toBe(false);
+      expect(validateBatchPathnames({ pathnames: ['bad/path.json'] }).ok).toBe(false);
+      expect(validateBatchPathnames({ pathnames: [p1, 'exam-results/../hack.json'] }).ok).toBe(
+        false
+      );
+    });
+  });
+
   describe('validateExamSubmission', () => {
     const validPayload = {
       name: '  Capt. Budi Santoso  ',
+      branch: '  JATSC  ',
       unit: 'app',
       totalQuestions: 50,
       score: 40,
       timedOutCount: 2,
+      tabSwitchCount: 3,
       elapsedSeconds: 312.46,
       avgTimeMs: 6250,
       avgAnsweredTimeMs: 5880,
+      clientSubmissionId: '11111111-2222-4333-8444-555555555555',
+      clientCompletedAt: new Date().toISOString(),
       moduleBreakdown: [
         { id: 'Vol. II', shortLabel: 'Vol. II', total: 10, correct: 6, wrong: 4, avgTimeMs: 7100 },
       ],
@@ -63,16 +86,19 @@ describe('Exam Server Helpers (lib/examServer.js)', () => {
           isCorrect: false,
           timedOut: true,
           timeSpentMs: 15000,
-          explanation: 'Rationale text.',
         },
       ],
     };
 
-    it('sanitizes and validates a well-formed exam submission', () => {
+    it('sanitizes and validates a well-formed exam submission including branch, tabSwitchCount, and client IDs', () => {
       const result = validateExamSubmission(validPayload);
       expect(result.ok).toBe(true);
       expect(result.data.name).toBe('Capt. Budi Santoso');
+      expect(result.data.branch).toBe('JATSC');
       expect(result.data.unit).toBe('APP');
+      expect(result.data.tabSwitchCount).toBe(3);
+      expect(result.data.clientSubmissionId).toBe('11111111-2222-4333-8444-555555555555');
+      expect(result.data.clientCompletedAt).toBeTruthy();
       expect(result.data.elapsedSeconds).toBe(312.5);
       expect(result.data.answers[0].selectedText).toBeNull();
       expect(result.data.answers[0].timedOut).toBe(true);
@@ -88,45 +114,102 @@ describe('Exam Server Helpers (lib/examServer.js)', () => {
       expect(validateExamSubmission({ ...validPayload, score: 10.5 }).ok).toBe(false);
     });
 
-    it('clamps oversized timing and text fields safely', () => {
+    it('clamps oversized fields and drops invalid clientSubmissionId or stale clientCompletedAt', () => {
       const result = validateExamSubmission({
         ...validPayload,
         name: 'X'.repeat(120),
+        branch: 'B'.repeat(90),
+        tabSwitchCount: 5000,
         avgTimeMs: 999999,
         timedOutCount: 999,
+        clientSubmissionId: 'not-a-uuid',
+        clientCompletedAt: '2020-01-01T00:00:00.000Z',
       });
       expect(result.ok).toBe(true);
       expect(result.data.name.length).toBe(80);
+      expect(result.data.branch.length).toBe(60);
+      expect(result.data.tabSwitchCount).toBe(999);
       expect(result.data.avgTimeMs).toBe(15000);
       expect(result.data.timedOutCount).toBe(50);
+      expect(result.data.clientSubmissionId).toBeNull();
+      expect(result.data.clientCompletedAt).toBeNull();
     });
   });
 
   describe('buildStoredRecord & summarizeRecord', () => {
-    it('builds valid pathname and strips answers array in summary', () => {
+    it('uses clientSubmissionId + clientCompletedAt deterministically for idempotent retries and builds questionOutcomes', () => {
+      const ts = new Date().toISOString();
       const validated = validateExamSubmission({
         name: 'Rina Wijaya',
+        branch: 'MATSC',
         unit: 'TWR',
         totalQuestions: 50,
         score: 38,
         timedOutCount: 1,
+        tabSwitchCount: 2,
         elapsedSeconds: 290,
         avgTimeMs: 5800,
         avgAnsweredTimeMs: 5600,
+        clientSubmissionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        clientCompletedAt: ts,
         moduleBreakdown: [],
         weakestModules: [],
-        answers: [{ questionId: 'Q1', module: 'Part 1', isCorrect: true, timedOut: false, timeSpentMs: 4000 }],
+        answers: [
+          { questionId: 'Q1', module: 'Part 1', isCorrect: true, timedOut: false, timeSpentMs: 4000 },
+          { questionId: 'Q2', module: 'Vol. II', isCorrect: false, timedOut: true, timeSpentMs: 15000 },
+        ],
       }).data;
 
-      const { pathname, record } = buildStoredRecord(validated);
-      expect(isValidBlobPathname(pathname)).toBe(true);
-      expect(record.scorePct).toBe(76);
-      expect(record.passed).toBe(true);
+      const first = buildStoredRecord(validated);
+      const retry = buildStoredRecord(validated);
+      expect(first.pathname).toBe(retry.pathname);
+      expect(isValidBlobPathname(first.pathname)).toBe(true);
+      expect(first.record.scorePct).toBe(76);
+      expect(first.record.passed).toBe(true);
+      expect(first.record.branch).toBe('MATSC');
+      expect(first.record.tabSwitchCount).toBe(2);
 
-      const summary = summarizeRecord(record, pathname);
-      expect(summary.pathname).toBe(pathname);
-      expect(summary.answerCount).toBe(1);
+      const summary = summarizeRecord(first.record, first.pathname);
+      expect(summary.pathname).toBe(first.pathname);
+      expect(summary.branch).toBe('MATSC');
+      expect(summary.tabSwitchCount).toBe(2);
+      expect(summary.questionOutcomes).toEqual({ Q1: 1, Q2: 0 });
+      expect(summary.answerCount).toBe(2);
       expect('answers' in summary).toBe(false);
+    });
+  });
+
+  describe('attachAttemptNumbers', () => {
+    it('numbers attempts chronologically per normalized name+unit and returns newest-first', () => {
+      const records = [
+        {
+          id: 'r2',
+          pathname: 'exam-results/r2.json',
+          name: '  budi   santoso ',
+          unit: 'APP',
+          submittedAt: '2026-12-26T02:00:00.000Z',
+        },
+        {
+          id: 'r1',
+          pathname: 'exam-results/r1.json',
+          name: 'Budi Santoso',
+          unit: 'APP',
+          submittedAt: '2026-12-26T01:00:00.000Z',
+        },
+        {
+          id: 'r3',
+          pathname: 'exam-results/r3.json',
+          name: 'Budi Santoso',
+          unit: 'TWR',
+          submittedAt: '2026-12-26T03:00:00.000Z',
+        },
+      ];
+
+      const numbered = attachAttemptNumbers(records);
+      expect(numbered.map((r) => r.id)).toEqual(['r3', 'r2', 'r1']);
+      expect(numbered[0]).toMatchObject({ id: 'r3', attemptNumber: 1, isFirstAttempt: true });
+      expect(numbered[1]).toMatchObject({ id: 'r2', attemptNumber: 2, isFirstAttempt: false });
+      expect(numbered[2]).toMatchObject({ id: 'r1', attemptNumber: 1, isFirstAttempt: true });
     });
   });
 

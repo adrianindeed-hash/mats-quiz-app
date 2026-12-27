@@ -13,7 +13,7 @@ import {
   User,
   Building2,
   EyeOff,
-  CloudUpload,
+  BookOpen,
   Shuffle,
   Lock,
 } from 'lucide-react';
@@ -183,9 +183,9 @@ export default function ConfigScreen({
         </h1>
 
         <p className="text-sm sm:text-base leading-relaxed text-slate-600 dark:text-zinc-400">
-          Take the official <strong>50-question blind timed Exam</strong> (15s/question, saved to
-          rekap) or build a custom <strong>Practice Mix</strong> across Part 1, Part 2, and Part 3
-          Vol. I–V with auto-balanced 100% sliders.
+          Take the official <strong>50-question blind timed Exam</strong> (15s/Q) with full MATS
+          clause review, or build a custom <strong>Practice Mix</strong> across Part 1, Part 2, and
+          Part 3 Vol. I–V with auto-balanced 100% sliders.
         </p>
       </div>
 
@@ -217,7 +217,7 @@ export default function ConfigScreen({
               </span>
             </div>
             <p className="text-xs mt-1 text-slate-600 dark:text-zinc-400">
-              Official blind assessment with Nama &amp; Unit (TWR/APP/ACC), saved for rekap.
+              Official blind assessment with Nama, Unit (TWR/APP/ACC) &amp; full review.
             </p>
           </div>
         </button>
@@ -272,24 +272,46 @@ export default function ConfigScreen({
           </div>
 
           <div className="space-y-5">
-            {/* Name input */}
-            <div>
-              <label
-                htmlFor="participant-name"
-                className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600 dark:text-zinc-300"
-              >
-                Nama Lengkap <span className="text-rose-500">*</span>
-              </label>
-              <input
-                id="participant-name"
-                type="text"
-                maxLength={80}
-                autoComplete="name"
-                placeholder="Contoh: Budi Santoso"
-                value={participant.name}
-                onChange={(e) => onUpdateParticipant({ name: e.target.value })}
-                className="w-full px-4 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-slate-50/70 border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-              />
+            {/* Name & Optional Branch inputs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="participant-name"
+                  className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600 dark:text-zinc-300"
+                >
+                  Nama Lengkap <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="participant-name"
+                  type="text"
+                  maxLength={80}
+                  autoComplete="name"
+                  placeholder="Contoh: Budi Santoso"
+                  value={participant.name}
+                  onChange={(e) => onUpdateParticipant({ name: e.target.value })}
+                  className="w-full px-4 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-slate-50/70 border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="participant-branch"
+                  className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600 dark:text-zinc-300"
+                >
+                  Cabang / Lokasi{' '}
+                  <span className="text-[10px] font-normal lowercase text-slate-400">(opsional)</span>
+                </label>
+                <input
+                  id="participant-branch"
+                  type="text"
+                  maxLength={60}
+                  autoComplete="organization"
+                  placeholder="Contoh: JATSC / MATSC / Bali"
+                  value={participant.branch || ''}
+                  onChange={(e) => onUpdateParticipant({ branch: e.target.value })}
+                  className="w-full px-4 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-slate-50/70 border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                />
+              </div>
             </div>
 
             {/* Unit selection */}
@@ -336,10 +358,10 @@ export default function ConfigScreen({
               <Shuffle className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
               <div className="text-xs">
                 <div className="font-bold text-slate-800 dark:text-zinc-100">
-                  {EXAM_CONFIG.totalQuestions} Random MATS Questions
+                  {EXAM_CONFIG.totalQuestions} Stratified Random Questions
                 </div>
                 <div className="text-slate-500 dark:text-zinc-400">
-                  Drawn across all 7 modules (Part 1, Part 2 &amp; Vol. I–V)
+                  Balanced across all 7 modules (Part 1, Part 2 &amp; Vol. I–V)
                 </div>
               </div>
             </div>
@@ -369,13 +391,13 @@ export default function ConfigScreen({
             </div>
 
             <div className="p-3.5 rounded-xl border flex items-start gap-3 bg-slate-50/80 border-slate-200/80 dark:bg-[#21262f]/80 dark:border-zinc-800">
-              <CloudUpload className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <BookOpen className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <div className="text-xs">
                 <div className="font-bold text-slate-800 dark:text-zinc-100">
-                  Saved to Cloud Rekap
+                  Full MATS Reference Review
                 </div>
                 <div className="text-slate-500 dark:text-zinc-400">
-                  Score, avg speed &amp; weakest Part/Vol saved for admin review
+                  Clause citations, avg speed &amp; weakest Part/Vol at end
                 </div>
               </div>
             </div>

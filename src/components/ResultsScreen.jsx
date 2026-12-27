@@ -9,12 +9,9 @@ import {
   Clock,
   Timer,
   AlertTriangle,
-  CloudCheck,
-  CloudOff,
-  Loader2,
-  RefreshCw,
   User,
   Home,
+  Printer,
 } from 'lucide-react';
 import { MATS_MODULES, MATS_METADATA, EXAM_CONFIG } from '../data/modules.js';
 import {
@@ -28,10 +25,6 @@ import {
 export default function ResultsScreen({
   mode = 'practice',
   participant,
-  saveStatus = 'idle',
-  saveError = '',
-  savedRecordId = '',
-  onRetrySave,
   totalQuestions,
   score,
   elapsedSeconds,
@@ -76,7 +69,7 @@ export default function ResultsScreen({
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       {/* Summary Card */}
-      <div className="p-6 sm:p-10 rounded-3xl border text-center relative overflow-hidden bg-white border-slate-200/90 shadow-xl shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/25">
+      <div className="print-avoid-break p-6 sm:p-10 rounded-3xl border text-center relative overflow-hidden bg-white border-slate-200/90 shadow-xl shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/25">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-sky-500/12 text-sky-500 mb-4">
           <Award className="w-9 h-9" />
         </div>
@@ -89,50 +82,19 @@ export default function ResultsScreen({
           {isExam ? ` • ${EXAM_CONFIG.secondsPerQuestion}s/Q Blind Mode` : ''}
         </p>
 
-        {/* Participant & Cloud Save Status (Exam Mode) */}
+        {/* Participant Badge Only (cloud saving happens silently in background) */}
         {isExam && participant?.name && (
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#242933] dark:border-zinc-700 dark:text-zinc-200">
               <User className="w-3.5 h-3.5 text-sky-500" />
               <span>{participant.name}</span>
               <span className="px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold">
                 {participant.unit}
               </span>
+              {participant.branch && (
+                <span className="text-slate-500 dark:text-zinc-400">• {participant.branch}</span>
+              )}
             </span>
-
-            {saveStatus === 'saving' && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/12 dark:border-sky-500/30 dark:text-sky-300">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Saving result to cloud rekap...
-              </span>
-            )}
-
-            {saveStatus === 'saved' && (
-              <span
-                title={savedRecordId ? `Record ID: ${savedRecordId}` : 'Saved to cloud rekap'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/12 dark:border-emerald-500/30 dark:text-emerald-300"
-              >
-                <CloudCheck className="w-3.5 h-3.5" />
-                Saved to Rekap
-              </span>
-            )}
-
-            {saveStatus === 'error' && (
-              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-500/12 dark:border-rose-500/30 dark:text-rose-300">
-                <CloudOff className="w-3.5 h-3.5" />
-                <span>{saveError || 'Cloud save failed (saved locally)'}</span>
-                {onRetrySave && (
-                  <button
-                    type="button"
-                    onClick={onRetrySave}
-                    className="inline-flex items-center gap-1 underline font-bold cursor-pointer hover:opacity-80"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    Retry
-                  </button>
-                )}
-              </span>
-            )}
           </div>
         )}
 
@@ -265,7 +227,7 @@ export default function ResultsScreen({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-3">
+        <div className="print:hidden flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
             onClick={onRetakeSameMix}
@@ -290,6 +252,15 @@ export default function ResultsScreen({
 
           <button
             type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border font-semibold text-sm transition-colors bg-white border-slate-300 text-slate-700 hover:bg-slate-50 dark:bg-[#21262f] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:bg-[#282e39] cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print / PDF</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onChangeConfig}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border font-semibold text-sm transition-colors bg-white border-slate-300 text-slate-700 hover:bg-slate-50 dark:bg-[#21262f] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:bg-[#282e39] cursor-pointer"
           >
@@ -305,7 +276,7 @@ export default function ResultsScreen({
           <h3 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
             Answer Review &amp; MATS References
           </h3>
-          <div className="inline-flex flex-wrap rounded-xl border p-1 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+          <div className="print:hidden inline-flex flex-wrap rounded-xl border p-1 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
             {filterTabs.map((tab) => (
               <button
                 key={tab.id}
@@ -331,7 +302,7 @@ export default function ResultsScreen({
           filteredHistory.map((item, idx) => (
             <div
               key={`${item.questionId}-${idx}`}
-              className={`review-item p-5 rounded-2xl border transition-colors bg-white dark:bg-[#1b1f26] ${
+              className={`review-item print-avoid-break p-5 rounded-2xl border transition-colors bg-white dark:bg-[#1b1f26] ${
                 item.isCorrect
                   ? 'border-emerald-200/80 dark:border-emerald-500/25'
                   : item.timedOut

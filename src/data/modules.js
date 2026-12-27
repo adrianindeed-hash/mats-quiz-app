@@ -172,3 +172,13 @@ export const EXAM_CONFIG = {
   secondsPerQuestion: 15,
   passingScorePct: 75,
 };
+
+export const EXAM_STRATIFIED_QUOTAS = {
+  'Part 1': 5,
+  'Part 2': 6,
+  'Vol. I': 6,
+  'Vol. II': 9,
+  'Vol. III': 8,
+  'Vol. IV': 8,
+  'Vol. V': 8,
+};

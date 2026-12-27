@@ -1,6 +1,9 @@
-import React from 'react';
-import { Radar, Sun, Moon, Download, Check, MonitorDown, BarChart3 } from 'lucide-react';
+import React, { useRef } from 'react';
+import { Radar, Sun, Moon, Download, Check, MonitorDown } from 'lucide-react';
 import { MATS_METADATA } from '../data/modules.js';
+
+const SECRET_TAP_COUNT = 5;
+const SECRET_TAP_WINDOW_MS = 2500;
 
 export default function Header({
   questionCount,
@@ -10,15 +13,35 @@ export default function Header({
   isOfflineReady,
   onInstallClick,
   onExportJson,
-  onOpenAdmin,
   onLogoClick,
+  allowSecretTap = false,
+  onSecretAdminOpen,
 }) {
+  const tapTimesRef = useRef([]);
+
+  const handleLogoPress = () => {
+    if (allowSecretTap && onSecretAdminOpen) {
+      const now = Date.now();
+      const recent = tapTimesRef.current.filter((t) => now - t <= SECRET_TAP_WINDOW_MS);
+      recent.push(now);
+      if (recent.length >= SECRET_TAP_COUNT) {
+        tapTimesRef.current = [];
+        onSecretAdminOpen();
+        return;
+      }
+      tapTimesRef.current = recent;
+    } else {
+      tapTimesRef.current = [];
+    }
+    onLogoClick();
+  };
+
   return (
-    <header className="sticky top-0 z-30 border-b backdrop-blur-md transition-colors bg-white/90 border-slate-200/80 dark:bg-[#181b21]/90 dark:border-zinc-800/80">
+    <header className="print:hidden sticky top-0 z-30 border-b backdrop-blur-md transition-colors bg-white/90 border-slate-200/80 dark:bg-[#181b21]/90 dark:border-zinc-800/80">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
         <button
           type="button"
-          onClick={onLogoClick}
+          onClick={handleLogoPress}
           className="flex items-center gap-2.5 sm:gap-3 text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-xl cursor-pointer min-w-0"
           title="Return to Main Configuration"
         >
@@ -53,25 +76,14 @@ export default function Header({
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
             >
               <MonitorDown className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Install App</span>
+              <span className="hidden sm:inline">Install App</span>
             </button>
           ) : (
-            <span className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-300">
+            <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-300">
               <Check className="w-3.5 h-3.5" />
               <span>Installed</span>
             </span>
           )}
-
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            title="Admin Rekap — Exam Results Dashboard"
-            aria-label="Open admin exam results dashboard"
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-semibold transition-colors bg-white border-slate-200/90 text-indigo-700 hover:bg-indigo-50/70 shadow-xs dark:bg-[#1e222a] dark:border-zinc-800 dark:text-indigo-300 dark:hover:bg-[#252a34] cursor-pointer"
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Rekap</span>
-          </button>
 
           <button
             type="button"
@@ -81,7 +93,7 @@ export default function Header({
             className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-semibold transition-colors bg-white border-slate-200/90 text-emerald-700 hover:bg-emerald-50/70 shadow-xs dark:bg-[#1e222a] dark:border-zinc-800 dark:text-emerald-300 dark:hover:bg-[#252a34] cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Export ({questionCount})</span>
+            <span className="hidden sm:inline">Export ({questionCount})</span>
           </button>
 
           <button
