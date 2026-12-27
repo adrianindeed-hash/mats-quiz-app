@@ -3,6 +3,7 @@ import { QUESTION_BANK } from '../src/data/index.js';
 import {
   DEFAULT_ENABLED_MODULES,
   DEFAULT_MODULE_WEIGHTS,
+  EXAM_DIFFICULTY_TARGETS,
   EXAM_STRATIFIED_QUOTAS,
   MATS_MODULES,
 } from '../src/data/modules.js';
@@ -414,6 +415,61 @@ describe('Quiz utility functions', () => {
         'Vol. IV': 8,
         'Vol. V': 8,
       });
+    });
+
+    it('balances BOTH module quotas (5/6/6/9/8/8/8) and difficulty targets (15/23/12)', () => {
+      const selected = buildStratifiedExamQuestions(QUESTION_BANK, EXAM_STRATIFIED_QUOTAS, 50, {
+        difficultyTargets: EXAM_DIFFICULTY_TARGETS,
+      });
+      expect(selected).toHaveLength(50);
+      expect(new Set(selected.map((q) => q.id)).size).toBe(50);
+
+      const modCounts = {};
+      const diffCounts = {};
+      for (const q of selected) {
+        modCounts[q.module] = (modCounts[q.module] || 0) + 1;
+        diffCounts[q.difficulty] = (diffCounts[q.difficulty] || 0) + 1;
+      }
+      expect(modCounts).toEqual(EXAM_STRATIFIED_QUOTAS);
+      expect(diffCounts).toEqual(EXAM_DIFFICULTY_TARGETS);
+    });
+
+    it('prioritizes unseen questions so repeated attempts have zero overlap while pool remains', () => {
+      const seen = [];
+      const first = buildStratifiedExamQuestions(QUESTION_BANK, EXAM_STRATIFIED_QUOTAS, 50, {
+        difficultyTargets: EXAM_DIFFICULTY_TARGETS,
+        recentQuestionIds: seen,
+      });
+      const firstIds = new Set(first.map((q) => q.id));
+      seen.push(...firstIds);
+
+      const second = buildStratifiedExamQuestions(QUESTION_BANK, EXAM_STRATIFIED_QUOTAS, 50, {
+        difficultyTargets: EXAM_DIFFICULTY_TARGETS,
+        recentQuestionIds: seen,
+      });
+      const overlap = second.filter((q) => firstIds.has(q.id));
+      expect(overlap).toHaveLength(0);
+
+      // Run 3 more attempts (total 5 x 50 = 250) -> 0 repeats (all 250 unique!)
+      seen.push(...second.map((q) => q.id));
+      for (let i = 0; i < 3; i++) {
+        const next = buildStratifiedExamQuestions(QUESTION_BANK, EXAM_STRATIFIED_QUOTAS, 50, {
+          difficultyTargets: EXAM_DIFFICULTY_TARGETS,
+          recentQuestionIds: seen,
+        });
+        expect(next).toHaveLength(50);
+        for (const q of next) seen.push(q.id);
+      }
+      expect(new Set(seen).size).toBe(250);
+
+      // 6th attempt reaches strict module-quota ceiling (293 max unique across 6 exams)
+      const sixth = buildStratifiedExamQuestions(QUESTION_BANK, EXAM_STRATIFIED_QUOTAS, 50, {
+        difficultyTargets: EXAM_DIFFICULTY_TARGETS,
+        recentQuestionIds: seen,
+      });
+      expect(sixth).toHaveLength(50);
+      for (const q of sixth) seen.push(q.id);
+      expect(new Set(seen).size).toBeGreaterThanOrEqual(290);
     });
   });
 

@@ -6,6 +6,7 @@ import {
   QUESTION_BANK,
 } from '../src/data/index.js';
 import { MATS_MODULES } from '../src/data/modules.js';
+import { MATS_BRIEF_MODULES } from '../src/data/brief.js';
 
 const EXPECTED_MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_DIFFICULTIES = new Set(['Easy', 'Medium', 'Hard']);
@@ -61,9 +62,8 @@ const LEGACY_BROKEN_RULES = [
 ];
 
 describe('MATS August 2026 Question Bank Integrity', () => {
-  it('contains at least 180 unique questions (target 200)', () => {
-    expect(QUESTION_BANK.length).toBeGreaterThanOrEqual(180);
-    expect(QUESTION_BANK.length).toBe(200);
+  it('contains exactly 300 unique questions', () => {
+    expect(QUESTION_BANK.length).toBe(300);
   });
 
   it('has zero duplicate IDs and zero duplicate normalized question texts', () => {
@@ -80,7 +80,7 @@ describe('MATS August 2026 Question Bank Integrity', () => {
     }
   });
 
-  it('covers all 7 MATS modules with at least 15 questions each and matches precomputed counts', () => {
+  it('covers all 7 MATS modules with at least 25 questions each and matches precomputed counts', () => {
     expect(EXPECTED_MODULE_IDS).toEqual([
       'Part 1',
       'Part 2',
@@ -93,8 +93,8 @@ describe('MATS August 2026 Question Bank Integrity', () => {
 
     for (const moduleId of EXPECTED_MODULE_IDS) {
       const items = QUESTION_BANK.filter((q) => q.module === moduleId);
-      expect(items.length, `Module ${moduleId} should have >= 15 questions`).toBeGreaterThanOrEqual(
-        15
+      expect(items.length, `Module ${moduleId} should have >= 25 questions`).toBeGreaterThanOrEqual(
+        25
       );
       expect(MODULE_COUNTS[moduleId]).toBe(items.length);
 
@@ -205,5 +205,24 @@ describe('MATS August 2026 Question Bank Integrity', () => {
       lengthRatio,
       `avgCorrectLen/avgWrongLen too high: ${lengthRatio.toFixed(3)} (${avgCorrectLen.toFixed(1)} / ${avgWrongLen.toFixed(1)})`
     ).toBeLessThanOrEqual(1.18);
+  });
+
+  it('provides MATS Brief cards and clause references for all 7 modules', () => {
+    expect(MATS_BRIEF_MODULES.map((m) => m.id)).toEqual(EXPECTED_MODULE_IDS);
+    for (const mod of MATS_BRIEF_MODULES) {
+      expect(mod.cards.length, `Module ${mod.id} brief should have cards`).toBeGreaterThanOrEqual(3);
+      for (const card of mod.cards) {
+        expect(card.id.trim().length).toBeGreaterThan(0);
+        expect(card.title.trim().length).toBeGreaterThan(0);
+        expect(card.reference.trim().length).toBeGreaterThan(0);
+        const hasBody =
+          (Array.isArray(card.bullets) && card.bullets.length > 0) ||
+          Boolean(card.table && card.table.rows.length > 0) ||
+          (Array.isArray(card.lightSignals) && card.lightSignals.length > 0);
+        expect(hasBody, `Brief card ${card.id} must have bullets, table, or lightSignals`).toBe(
+          true
+        );
+      }
+    }
   });
 });

@@ -182,3 +182,10 @@ export const EXAM_STRATIFIED_QUOTAS = {
   'Vol. IV': 8,
   'Vol. V': 8,
 };
+
+export const EXAM_DIFFICULTY_TARGETS = {
+  Easy: 15,
+  Medium: 23,
+  Hard: 12,
+};
+

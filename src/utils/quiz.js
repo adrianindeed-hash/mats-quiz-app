@@ -456,32 +456,177 @@ function escapeCsvCell(value, { neutralizeFormula = false } = {}) {
   return str;
 }
 
-export function buildStratifiedExamQuestions(questionBank, quotas = {}, targetTotal = 50) {
+export function buildStratifiedExamQuestions(
+  questionBank,
+  quotas = {},
+  targetTotal = 50,
+  options = {}
+) {
   const safeBank = Array.isArray(questionBank) ? questionBank : [];
+  const safeTarget = Math.max(0, Math.round(Number(targetTotal) || 0));
+  if (safeTarget === 0 || safeBank.length === 0) return [];
+
+  const { difficultyTargets = null, recentQuestionIds = [] } = options || {};
+  const recentSet = new Set(Array.isArray(recentQuestionIds) ? recentQuestionIds : []);
+
+  // Build normalized positive quotas
+  const moduleEntries = Object.entries(quotas)
+    .map(([moduleId, rawQuota]) => [moduleId, Math.max(0, Math.round(Number(rawQuota) || 0))])
+    .filter(([, quota]) => quota > 0);
+
   const chosen = [];
   const usedIds = new Set();
 
-  for (const [moduleId, rawQuota] of Object.entries(quotas)) {
-    const quota = Math.max(0, Math.round(Number(rawQuota) || 0));
-    if (quota <= 0) continue;
-    const pool = shuffleArray(safeBank.filter((q) => q.module === moduleId && !usedIds.has(q.id)));
-    for (const item of pool.slice(0, quota)) {
-      chosen.push(item);
-      usedIds.add(item.id);
+  // Simple module-only stratified mode when no difficultyTargets provided
+  if (!difficultyTargets || typeof difficultyTargets !== 'object') {
+    for (const [moduleId, quota] of moduleEntries) {
+      const candidates = safeBank.filter((q) => q.module === moduleId && !usedIds.has(q.id));
+      const fresh = shuffleArray(candidates.filter((q) => !recentSet.has(q.id)));
+      const recent = shuffleArray(candidates.filter((q) => recentSet.has(q.id)));
+      const ordered = fresh.concat(recent);
+      for (const item of ordered.slice(0, quota)) {
+        chosen.push(item);
+        usedIds.add(item.id);
+      }
+    }
+  } else {
+    // Double-stratified mode: balance BOTH module quotas AND global difficulty targets,
+    // prioritizing unseen ("fresh") questions before recently completed ones.
+    const diffKeys = Object.keys(difficultyTargets).filter(
+      (k) => Math.round(Number(difficultyTargets[k]) || 0) > 0
+    );
+    const diffLeft = {};
+    for (const key of diffKeys) {
+      diffLeft[key] = Math.max(0, Math.round(Number(difficultyTargets[key]) || 0));
+    }
+
+    // Partition each module pool by difficulty -> { fresh, recent } (shuffled once)
+    const poolsByModule = new Map();
+    for (const [moduleId, quota] of moduleEntries) {
+      const modItems = safeBank.filter((q) => q.module === moduleId);
+      const buckets = {};
+      for (const key of diffKeys) {
+        const items = modItems.filter((q) => q.difficulty === key);
+        buckets[key] = {
+          fresh: shuffleArray(items.filter((q) => !recentSet.has(q.id))),
+          recent: shuffleArray(items.filter((q) => recentSet.has(q.id))),
+        };
+      }
+      const otherItems = modItems.filter((q) => !diffKeys.includes(q.difficulty));
+      poolsByModule.set(moduleId, {
+        quota,
+        availableCount: modItems.length,
+        buckets,
+        otherFresh: shuffleArray(otherItems.filter((q) => !recentSet.has(q.id))),
+        otherRecent: shuffleArray(otherItems.filter((q) => recentSet.has(q.id))),
+      });
+    }
+
+    // Process most-constrained modules first (smallest total pool relative to quota)
+    const orderedModules = [...moduleEntries].sort((a, b) => {
+      const poolA = poolsByModule.get(a[0]);
+      const poolB = poolsByModule.get(b[0]);
+      const slackA = poolA.availableCount - poolA.quota;
+      const slackB = poolB.availableCount - poolB.quota;
+      if (slackA !== slackB) return slackA - slackB;
+      return b[1] - a[1];
+    });
+
+    const pickFreshFromBucket = (bucket) => {
+      while (bucket && bucket.fresh.length > 0) {
+        const item = bucket.fresh.pop();
+        if (!usedIds.has(item.id)) return item;
+      }
+      return null;
+    };
+
+    const pickFromModuleWithPriority = (pool, preferredKeys, { freshOnly = false } = {}) => {
+      for (const key of preferredKeys) {
+        const item = pickFreshFromBucket(pool.buckets[key]);
+        if (item) return item;
+      }
+      while (pool.otherFresh.length > 0) {
+        const item = pool.otherFresh.pop();
+        if (!usedIds.has(item.id)) return item;
+      }
+      if (freshOnly) return null;
+      for (const key of preferredKeys) {
+        const b = pool.buckets[key];
+        while (b && b.recent.length > 0) {
+          const item = b.recent.pop();
+          if (!usedIds.has(item.id)) return item;
+        }
+      }
+      while (pool.otherRecent.length > 0) {
+        const item = pool.otherRecent.pop();
+        if (!usedIds.has(item.id)) return item;
+      }
+      return null;
+    };
+
+    for (const [moduleId, quota] of orderedModules) {
+      const pool = poolsByModule.get(moduleId);
+      const subTargets = allocateIntegerShares(diffKeys, diffLeft, quota);
+      let pickedForModule = 0;
+
+      // Pass 1: fresh items matching exact proportional difficulty sub-targets
+      for (const key of diffKeys) {
+        const want = subTargets[key] || 0;
+        for (let i = 0; i < want && pickedForModule < quota; i++) {
+          const item = pickFreshFromBucket(pool.buckets[key]);
+          if (item) {
+            chosen.push(item);
+            usedIds.add(item.id);
+            diffLeft[key] = Math.max(0, (diffLeft[key] || 0) - 1);
+            pickedForModule += 1;
+          }
+        }
+      }
+
+      // Pass 2: if a target difficulty bucket ran out of fresh items, pick any fresh item
+      // in this module (preferring difficulties with largest remaining diffLeft budget)
+      while (pickedForModule < quota) {
+        const rankedKeys = [...diffKeys].sort((a, b) => (diffLeft[b] || 0) - (diffLeft[a] || 0));
+        const item = pickFromModuleWithPriority(pool, rankedKeys, { freshOnly: true });
+        if (!item) break;
+        chosen.push(item);
+        usedIds.add(item.id);
+        if (diffLeft[item.difficulty] > 0) {
+          diffLeft[item.difficulty] -= 1;
+        }
+        pickedForModule += 1;
+      }
+
+      // Pass 3: only if this module has zero fresh items remaining, fall back to recent items
+      // prioritizing the difficulties with largest remaining diffLeft budget
+      while (pickedForModule < quota) {
+        const rankedKeys = [...diffKeys].sort((a, b) => (diffLeft[b] || 0) - (diffLeft[a] || 0));
+        const item = pickFromModuleWithPriority(pool, rankedKeys, { freshOnly: false });
+        if (!item) break;
+        chosen.push(item);
+        usedIds.add(item.id);
+        if (diffLeft[item.difficulty] > 0) {
+          diffLeft[item.difficulty] -= 1;
+        }
+        pickedForModule += 1;
+      }
     }
   }
 
-  // Top up from unused questions if any module pool ran short
-  if (chosen.length < targetTotal) {
-    const extras = shuffleArray(safeBank.filter((q) => !usedIds.has(q.id)));
+  // Top up from unused questions if any module pool ran short (fresh before recent)
+  if (chosen.length < safeTarget) {
+    const remaining = safeBank.filter((q) => !usedIds.has(q.id));
+    const extras = shuffleArray(remaining.filter((q) => !recentSet.has(q.id))).concat(
+      shuffleArray(remaining.filter((q) => recentSet.has(q.id)))
+    );
     for (const item of extras) {
-      if (chosen.length >= targetTotal) break;
+      if (chosen.length >= safeTarget) break;
       chosen.push(item);
       usedIds.add(item.id);
     }
   }
 
-  return shuffleArray(chosen).slice(0, targetTotal);
+  return shuffleArray(chosen).slice(0, safeTarget);
 }
 
 export function formatExamResultsCsv(records, moduleIds = []) {

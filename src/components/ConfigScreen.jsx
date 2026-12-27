@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import {
   Database,
   Percent,
@@ -28,6 +28,8 @@ import {
 } from '../data/modules.js';
 import { MODULE_COUNTS, MODULE_AMENDMENT_COUNTS, AMENDMENT_2026_COUNT } from '../data/index.js';
 
+const MatsBrief = lazy(() => import('./MatsBrief.jsx'));
+
 const FOUNDATIONS_MODULES = MATS_MODULES.filter((m) => m.group === 'Foundations');
 const PART3_MODULES = MATS_MODULES.filter((m) => m.group === 'Part 3 — Air Traffic Management');
 
@@ -40,6 +42,7 @@ function ModuleCard({
   onlyAmendment2026,
   onToggle,
   onWeightChange,
+  onOpenBrief,
 }) {
   const totalInModule = onlyAmendment2026
     ? MODULE_AMENDMENT_COUNTS[spec.id] || 0
@@ -72,6 +75,15 @@ function ModuleCard({
             <p className="text-xs mt-0.5 text-slate-600 dark:text-zinc-400">{spec.title}</p>
           </div>
         </label>
+        <button
+          type="button"
+          onClick={() => onOpenBrief(spec.id)}
+          title={`Open MATS Brief for ${spec.partLabel}`}
+          className="inline-flex items-center gap-1 shrink-0 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors bg-white border-amber-200 text-amber-700 hover:bg-amber-50 dark:bg-[#282e39] dark:border-amber-500/35 dark:text-amber-300 dark:hover:bg-amber-500/15 cursor-pointer"
+        >
+          <BookOpen className="w-3 h-3" />
+          <span>Brief</span>
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-1.5 mb-3 pl-6">
@@ -140,6 +152,10 @@ export default function ConfigScreen({
   totalBankCount,
   homeMode,
   onSelectHomeMode,
+  briefModuleId,
+  onSelectBriefModule,
+  onOpenModuleBrief,
+  onPracticeSingleModule,
   participant,
   onUpdateParticipant,
   examError,
@@ -183,18 +199,18 @@ export default function ConfigScreen({
         </h1>
 
         <p className="text-sm sm:text-base leading-relaxed text-slate-600 dark:text-zinc-400">
-          Take the official <strong>50-question blind timed Exam</strong> (15s/Q) with full MATS
-          clause review, or build a custom <strong>Practice Mix</strong> across Part 1, Part 2, and
-          Part 3 Vol. I–V with auto-balanced 100% sliders.
+          Take the official <strong>50-question blind timed Exam</strong> (15s/Q), build a custom{' '}
+          <strong>Practice Mix</strong> with auto-balanced 100% sliders, or review concise{' '}
+          <strong>MATS Brief</strong> tables before your check.
         </p>
       </div>
 
-      {/* Mode Switcher */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-3xl mx-auto">
+      {/* Mode Switcher (3 Tabs) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 max-w-4xl mx-auto">
         <button
           type="button"
           onClick={() => onSelectHomeMode('exam')}
-          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3.5 ${
+          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
             homeMode === 'exam'
               ? 'bg-sky-50/80 border-sky-500 shadow-md shadow-sky-500/10 dark:bg-sky-500/10 dark:border-sky-500/70'
               : 'bg-white border-slate-200/90 hover:border-sky-300 dark:bg-[#1b1f26] dark:border-zinc-800 dark:hover:border-sky-500/40'
@@ -210,14 +226,14 @@ export default function ConfigScreen({
             <ClipboardCheck className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <div className="font-bold text-sm text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5">
               <span>Exam Mode</span>
               <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">
-                50 Qs • 15s/Q
+                50 Qs • 15s
               </span>
             </div>
             <p className="text-xs mt-1 text-slate-600 dark:text-zinc-400">
-              Official blind assessment with Nama, Unit (TWR/APP/ACC) &amp; full review.
+              Blind assessment balanced across 7 modules &amp; difficulty levels.
             </p>
           </div>
         </button>
@@ -225,7 +241,7 @@ export default function ConfigScreen({
         <button
           type="button"
           onClick={() => onSelectHomeMode('practice')}
-          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3.5 ${
+          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
             homeMode === 'practice'
               ? 'bg-sky-50/80 border-sky-500 shadow-md shadow-sky-500/10 dark:bg-sky-500/10 dark:border-sky-500/70'
               : 'bg-white border-slate-200/90 hover:border-sky-300 dark:bg-[#1b1f26] dark:border-zinc-800 dark:hover:border-sky-500/40'
@@ -241,14 +257,45 @@ export default function ConfigScreen({
             <SlidersHorizontal className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <div className="font-bold text-sm text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5">
               <span>Practice Mode</span>
               <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
                 Custom Mix
               </span>
             </div>
             <p className="text-xs mt-1 text-slate-600 dark:text-zinc-400">
-              Auto-balanced 100% module sliders, instant rationale &amp; difficulty filter.
+              Auto-balanced 100% sliders, instant rationale &amp; difficulty filter.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectHomeMode('brief')}
+          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
+            homeMode === 'brief'
+              ? 'bg-amber-50/80 border-amber-500 shadow-md shadow-amber-500/10 dark:bg-amber-500/10 dark:border-amber-500/70'
+              : 'bg-white border-slate-200/90 hover:border-amber-300 dark:bg-[#1b1f26] dark:border-zinc-800 dark:hover:border-amber-500/40'
+          }`}
+        >
+          <div
+            className={`p-2.5 rounded-xl shrink-0 ${
+              homeMode === 'brief'
+                ? 'bg-amber-500 text-white'
+                : 'bg-slate-100 text-slate-600 dark:bg-[#242933] dark:text-zinc-300'
+            }`}
+          >
+            <BookOpen className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-bold text-sm text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5">
+              <span>MATS Brief</span>
+              <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
+                7 Modules
+              </span>
+            </div>
+            <p className="text-xs mt-1 text-slate-600 dark:text-zinc-400">
+              Concise ICAO English study notes, tables &amp; quick search.
             </p>
           </div>
         </button>
@@ -361,7 +408,7 @@ export default function ConfigScreen({
                   {EXAM_CONFIG.totalQuestions} Stratified Random Questions
                 </div>
                 <div className="text-slate-500 dark:text-zinc-400">
-                  Balanced across all 7 modules (Part 1, Part 2 &amp; Vol. I–V)
+                  Balanced across 7 modules &amp; difficulty levels
                 </div>
               </div>
             </div>
@@ -501,6 +548,7 @@ export default function ConfigScreen({
                     }
                     onToggle={onToggleModule}
                     onWeightChange={onWeightChange}
+                    onOpenBrief={onOpenModuleBrief}
                   />
                 );
               })}
@@ -532,6 +580,7 @@ export default function ConfigScreen({
                     }
                     onToggle={onToggleModule}
                     onWeightChange={onWeightChange}
+                    onOpenBrief={onOpenModuleBrief}
                   />
                 );
               })}
@@ -683,6 +732,23 @@ export default function ConfigScreen({
             </button>
           </div>
         </div>
+      )}
+
+      {/* MATS BRIEF PANEL */}
+      {homeMode === 'brief' && (
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+              Loading MATS Brief reference notes...
+            </div>
+          }
+        >
+          <MatsBrief
+            activeModuleId={briefModuleId}
+            onSelectModule={onSelectBriefModule}
+            onPracticeModule={onPracticeSingleModule}
+          />
+        </Suspense>
       )}
     </div>
   );

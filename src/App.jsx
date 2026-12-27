@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   MATS_MODULES,
   MATS_METADATA,
@@ -6,6 +6,7 @@ import {
   DEFAULT_MODULE_WEIGHTS,
   EXAM_CONFIG,
   EXAM_STRATIFIED_QUOTAS,
+  EXAM_DIFFICULTY_TARGETS,
   ATS_UNITS,
 } from './data/modules.js';
 import { QUESTION_BANK } from './data/index.js';
@@ -34,11 +35,14 @@ import ConfigScreen from './components/ConfigScreen.jsx';
 import QuizScreen from './components/QuizScreen.jsx';
 import ExamScreen from './components/ExamScreen.jsx';
 import ResultsScreen from './components/ResultsScreen.jsx';
-import AdminDashboard from './components/AdminDashboard.jsx';
+
+const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
 
 const CONFIG_STORAGE_KEY = 'ats-sword:config:v1';
 const PARTICIPANT_STORAGE_KEY = 'ats-sword:participant:v1';
 const LOCAL_EXAM_HISTORY_KEY = 'ats-sword:local-exam-history:v1';
+const RECENT_EXAM_IDS_KEY = 'ats-sword:exam-recent-ids:v1';
+const RECENT_EXAM_IDS_CAP = Math.max(0, QUESTION_BANK.length - EXAM_CONFIG.totalQuestions);
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_UNIT_IDS = new Set(ATS_UNITS.map((u) => u.id));
 
@@ -107,6 +111,31 @@ function loadSavedParticipant() {
   }
 }
 
+function loadRecentExamIds() {
+  try {
+    const raw = window.localStorage.getItem(RECENT_EXAM_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id) => typeof id === 'string').slice(-RECENT_EXAM_IDS_CAP);
+  } catch {
+    return [];
+  }
+}
+
+function appendRecentExamIds(newIds) {
+  if (!Array.isArray(newIds) || newIds.length === 0 || RECENT_EXAM_IDS_CAP <= 0) return;
+  try {
+    const existing = loadRecentExamIds();
+    const incomingSet = new Set(newIds.filter((id) => typeof id === 'string'));
+    const kept = existing.filter((id) => !incomingSet.has(id));
+    const merged = kept.concat([...incomingSet]).slice(-RECENT_EXAM_IDS_CAP);
+    window.localStorage.setItem(RECENT_EXAM_IDS_KEY, JSON.stringify(merged));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function appendLocalExamBackup(payload) {
   try {
     const raw = window.localStorage.getItem(LOCAL_EXAM_HISTORY_KEY);
@@ -124,7 +153,8 @@ export default function App() {
   const { isInstalled, isOfflineReady, showInstallModal, handleInstallClick, closeInstallModal } =
     usePwaInstall();
 
-  const [homeMode, setHomeMode] = useState('exam'); // 'exam' | 'practice'
+  const [homeMode, setHomeMode] = useState('exam'); // 'exam' | 'practice' | 'brief'
+  const [briefModuleId, setBriefModuleId] = useState('Part 1');
   const [participant, setParticipant] = useState(loadSavedParticipant);
   const [examError, setExamError] = useState('');
 
@@ -250,7 +280,11 @@ export default function App() {
     const selected = buildStratifiedExamQuestions(
       QUESTION_BANK,
       EXAM_STRATIFIED_QUOTAS,
-      EXAM_CONFIG.totalQuestions
+      EXAM_CONFIG.totalQuestions,
+      {
+        difficultyTargets: EXAM_DIFFICULTY_TARGETS,
+        recentQuestionIds: loadRecentExamIds(),
+      }
     );
     launchPreparedSession(selected, 'exam');
   }, [participant.name, participant.unit, launchPreparedSession]);
@@ -385,6 +419,7 @@ export default function App() {
           answers: compactAnswersForUpload(nextHistory),
         };
 
+        appendRecentExamIds(nextHistory.map((item) => item.questionId));
         appendLocalExamBackup(payload);
         setFinalElapsedSeconds(elapsedSecs);
         setScreen('results');
@@ -495,6 +530,34 @@ export default function App() {
               setExamError('');
               setConfigError('');
               setHomeMode(nextMode);
+            }}
+            briefModuleId={briefModuleId}
+            onSelectBriefModule={(id) => setBriefModuleId(id)}
+            onOpenModuleBrief={(id) => {
+              setExamError('');
+              setConfigError('');
+              setBriefModuleId(id);
+              setHomeMode('brief');
+              window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+            }}
+            onPracticeSingleModule={(id) => {
+              setConfigError('');
+              setExamError('');
+              setConfig((prev) => {
+                const nextEnabled = Object.fromEntries(
+                  MODULE_IDS.map((modId) => [modId, modId === id])
+                );
+                const nextWeights = Object.fromEntries(
+                  MODULE_IDS.map((modId) => [modId, modId === id ? 100 : 0])
+                );
+                return {
+                  ...prev,
+                  enabledModules: nextEnabled,
+                  moduleWeights: nextWeights,
+                };
+              });
+              setHomeMode('practice');
+              window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
             }}
             participant={participant}
             onUpdateParticipant={(patch) => {
@@ -614,7 +677,17 @@ export default function App() {
           />
         )}
 
-        {screen === 'admin' && <AdminDashboard onBack={handleBackFromAdmin} />}
+        {screen === 'admin' && (
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                Loading admin dashboard...
+              </div>
+            }
+          >
+            <AdminDashboard onBack={handleBackFromAdmin} />
+          </Suspense>
+        )}
       </main>
     </div>
   );
