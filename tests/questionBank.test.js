@@ -69,8 +69,8 @@ const LEGACY_BROKEN_RULES = [
 ];
 
 describe('MATS August 2026 Question Bank Integrity', () => {
-  it('contains exactly 300 unique questions', () => {
-    expect(QUESTION_BANK.length).toBe(300);
+  it('contains exactly 100 unique questions', () => {
+    expect(QUESTION_BANK.length).toBe(100);
   });
 
   it('has zero duplicate IDs and zero duplicate normalized question texts', () => {
@@ -87,7 +87,7 @@ describe('MATS August 2026 Question Bank Integrity', () => {
     }
   });
 
-  it('covers all 7 MATS modules with at least 25 questions each and matches precomputed counts', () => {
+  it('covers all 7 MATS modules with at least 10 questions each and matches precomputed counts', () => {
     expect(EXPECTED_MODULE_IDS).toEqual([
       'Part 1',
       'Part 2',
@@ -100,8 +100,8 @@ describe('MATS August 2026 Question Bank Integrity', () => {
 
     for (const moduleId of EXPECTED_MODULE_IDS) {
       const items = QUESTION_BANK.filter((q) => q.module === moduleId);
-      expect(items.length, `Module ${moduleId} should have >= 25 questions`).toBeGreaterThanOrEqual(
-        25
+      expect(items.length, `Module ${moduleId} should have >= 10 questions`).toBeGreaterThanOrEqual(
+        10
       );
       expect(MODULE_COUNTS[moduleId]).toBe(items.length);
 
@@ -166,10 +166,10 @@ describe('MATS August 2026 Question Bank Integrity', () => {
     }
   });
 
-  it('tracks at least 35 April/August 2026 amendment questions', () => {
+  it('tracks at least 25 April/August 2026 amendment questions', () => {
     const computed = QUESTION_BANK.filter((q) => q.isAmendment2026 === true).length;
     expect(AMENDMENT_2026_COUNT).toBe(computed);
-    expect(AMENDMENT_2026_COUNT).toBeGreaterThanOrEqual(35);
+    expect(AMENDMENT_2026_COUNT).toBeGreaterThanOrEqual(25);
   });
 
   it('maintains psychometric option-length balance', () => {

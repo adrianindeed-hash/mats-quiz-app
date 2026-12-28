@@ -16,13 +16,13 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 - **Preset Dokumen & Unit Rating ATC:** Selain `All MATS (7)`, `Part 3 Only (Vol. I–V)`, `Ops Core (Vol. II–V)`, dan `Equal Split`, tersedia preset operasional **`TWR Focus`**, **`APP Focus`**, dan **`ACC Focus`**.
 - **Personal Mistake Bank (Lokal):** Soal yang pernah salah tersimpan lokal di perangkat (`ats-sword:mistake-bank:v1`) dan dapat dilatih ulang lewat tombol **`Drill Mistakes`**. Soal otomatis keluar dari daftar saat berhasil dijawab benar.
 - Tombol pintas **`Brief`** di setiap kartu modul untuk langsung membuka ringkasan **MATS Brief** modul terkait.
-- Filter tingkat kesulitan (`All Levels`, `Easy`, `Medium`, `Hard`), filter **Apr/Aug 2026 Amendments Only** (74 soal), pilihan sesi `10 / 20 / 30 / 50 / 100`, toggle **Auto-Advance (5s)**, dan pintasan keyboard (`A–D` / `1–4`, `Enter` / `→`).
+- Filter tingkat kesulitan (`All Levels`, `Easy`, `Medium`, `Hard`), filter **Apr/Aug 2026 Amendments Only** (30 soal), pilihan sesi `10 / 20 / 30 / 50 / 100`, toggle **Auto-Advance (5s)**, dan pintasan keyboard (`A–D` / `1–4`, `Enter` / `→`).
 
 ### 3. Exam Mode (Immersive Focused Shell • 50 Soal • 15 Detik / Soal • Anti-Repeat)
 - **Ruang Ujian Fokus (`ExamModeShell`):** Saat masuk ke **Exam Mode**, navigasi utama & tab disembunyikan dan berganti ke bar atas minimalis (**`← Keluar Mode Ujian`** di kiri atas, badge **`EXAM MODE • BLIND ASSESSMENT`** di tengah, serta toggle **Dark/Light** dan **Fullscreen opsional** di kanan atas jika didukung browser).
 - **Briefing Aturan & Persetujuan (`ExamBriefing`):** Menampilkan 4 kartu aturan ujian beranimasi, input identitas peserta (**Nama Lengkap**, **Unit Dinas** `TWR`/`APP`/`ACC`, opsional **Cabang / Lokasi**), toggle **Audio/Haptic Cue** halus *(default OFF)*, serta checkbox persetujuan wajib **`"Saya siap & memahami aturan ujian"`** sebelum tombol **`Mulai Ujian`** aktif.
 - **Layar Siap-Siap (`3-2-1` Countdown):** Sebelum timer 15 detik Soal #1 berjalan, tampil hitung mundur 3 detik dengan tombol **`Mulai Sekarang`** (`Enter` / `Space`) sehingga peserta tidak kehilangan detik awal.
-- **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 5`, `Part 2: 6`, `Vol. I: 6`, `Vol. II: 9`, `Vol. III: 8`, `Vol. IV: 8`, `Vol. V: 8`) **dan** proporsi tingkat kesulitan (`Easy: 15`, `Medium: 23`, `Hard: 12`), dengan **Anti-Repeat Memory** (`localStorage`, kapasitas 250 soal).
+- **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 5`, `Part 2: 6`, `Vol. I: 6`, `Vol. II: 10`, `Vol. III: 8`, `Vol. IV: 7`, `Vol. V: 8`) **dan** proporsi tingkat kesulitan (`Easy: 21`, `Medium: 21`, `Hard: 8`), dengan **Anti-Repeat Memory** (`localStorage`, kapasitas 50 soal terakhir — 2× ujian berturut-turut mencakup seluruh 100 soal unik).
 - **Blind Scoring & Proteksi Ujian:** Tidak ada tombol unduh kunci jawaban di header peserta; klik jawaban langsung mengunci secara netral; seleksi teks, copy, dan context-menu dinonaktifkan; peringatan `beforeunload` dan konfirmasi keluar mencegah kehilangan progres tak sengaja; perpindahan tab/aplikasi dicatat secara senyap setelah hitung mundur selesai.
 - **Hasil, Learning Loop & Cetak PDF:** Skor, status lulus (≥75%), timeout, rata-rata waktu jawab, **akurasi per tingkat kesulitan (`Easy / Medium / Hard`)**, sorotan **Part/Volume dengan kesalahan terbanyak** lengkap dengan tombol 1-klik **`Review [Modul] in MATS Brief`**, pintasan `Brief →` di setiap kartu modul yang salah, review referensi klausul MATS, serta tombol **Print / PDF**.
 - **Silent Cloud Auto-Save:** Hasil dikirim diam-diam ke **Vercel Private Blob** via `fetch(..., { keepalive: true })` dengan antrean retry offline (`localStorage`) dan `clientSubmissionId` idempoten (tanpa notifikasi UI kepada peserta).
@@ -34,28 +34,28 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
   - KPI agregat, perbandingan per unit (`TWR` / `APP` / `ACC`), dan **Ringkasan per Cabang / Lokasi** (klik cabang untuk filter langsung).
   - Peringkat kesalahan terbanyak per **Part / Volume**.
   - **Top 10 Soal & Klausul MATS Paling Sering Salah** + tombol **`Export Item Analysis CSV`** (UTF-8 BOM + proteksi formula injection).
-  - Tombol **`Bank Soal (300)`** untuk ekspor JSON lengkap khusus admin.
+  - Tombol **`Bank Soal (100)`** untuk ekspor JSON lengkap khusus admin.
   - Filter **Unit**, **Rentang Tanggal / Periode**, pencarian **Nama / Cabang**, dan toggle **Percobaan Pertama Saja (`Attempt #1`)**.
   - Kolom **`Attempt #`** & **`Tab Switch`** di tabel peserta, modal detail jawaban lengkap dengan pembahasan, **Hapus Batch (checkbox)**, **Print / PDF**, **Export CSV**, dan **Export JSON**.
 
 ### 5. PWA, Keamanan & Dark Mode
-- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-9`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-10`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
 - Header CSP ketat (`object-src 'none'`, `upgrade-insecure-requests`) & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
 - Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `ExamModeShell`, `ExamBriefing`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
 - Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman via [`public/theme-init.js`](public/theme-init.js).
 
-## Bank Soal 300 Pertanyaan Unik
+## Bank Soal 100 Pertanyaan Inti (ATC & AirNav Indonesia)
 
 | Modul | Jumlah Soal | Easy | Medium | Hard | Kuota Ujian (50Q) |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| Part 1 | 30 | 11 | 11 | 8 | 5 |
-| Part 2 | 40 | 15 | 17 | 8 | 6 |
-| Part 3 • Vol. I | 35 | 10 | 16 | 9 | 6 |
-| Part 3 • Vol. II | 55 | 17 | 25 | 13 | 9 |
-| Part 3 • Vol. III | 45 | 13 | 20 | 12 | 8 |
-| Part 3 • Vol. IV | 45 | 12 | 20 | 13 | 8 |
-| Part 3 • Vol. V | 50 | 16 | 19 | 15 | 8 |
-| **Total** | **300** | **94** | **128** | **78** | **50** (`15/23/12`) |
+| Part 1 | 10 | 4 | 4 | 2 | 5 |
+| Part 2 | 12 | 6 | 4 | 2 | 6 |
+| Part 3 • Vol. I | 12 | 4 | 6 | 2 | 6 |
+| Part 3 • Vol. II | 20 | 8 | 8 | 4 | 10 |
+| Part 3 • Vol. III | 16 | 7 | 7 | 2 | 8 |
+| Part 3 • Vol. IV | 14 | 6 | 6 | 2 | 7 |
+| Part 3 • Vol. V | 16 | 7 | 7 | 2 | 8 |
+| **Total** | **100** | **42** | **42** | **16** | **50** (`21/21/8`) |
 
 ## Arsitektur Proyek
 

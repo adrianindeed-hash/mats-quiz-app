@@ -249,15 +249,15 @@ export const EXAM_STRATIFIED_QUOTAS = {
   'Part 1': 5,
   'Part 2': 6,
   'Vol. I': 6,
-  'Vol. II': 9,
+  'Vol. II': 10,
   'Vol. III': 8,
-  'Vol. IV': 8,
+  'Vol. IV': 7,
   'Vol. V': 8,
 };
 
 export const EXAM_DIFFICULTY_TARGETS = {
-  Easy: 15,
-  Medium: 23,
-  Hard: 12,
+  Easy: 21,
+  Medium: 21,
+  Hard: 8,
 };
 
