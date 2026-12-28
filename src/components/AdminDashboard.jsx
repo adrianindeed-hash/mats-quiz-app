@@ -540,7 +540,7 @@ export default function AdminDashboard({ onBack }) {
                 autoComplete="current-password"
                 value={passcodeInput}
                 onChange={(e) => setPasscodeInput(e.target.value)}
-                placeholder="SWORD-XXXX-XXXX-XXXX"
+                placeholder="Masukkan Admin Passcode"
                 className="w-full px-4 py-3 rounded-xl border text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/40 bg-slate-50 border-slate-300 text-slate-900 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100"
               />
             </div>

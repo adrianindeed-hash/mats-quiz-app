@@ -898,7 +898,7 @@ export default function App() {
           className="fixed bottom-4 right-4 z-40 max-w-sm print:hidden flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-xl bg-white border-sky-200 text-slate-800 dark:bg-[#1b1f26] dark:border-sky-500/40 dark:text-zinc-100"
         >
           <RefreshCw className="w-4 h-4 text-sky-500 shrink-0" />
-          <span className="text-xs font-semibold">Versi baru ATS SWORD tersedia</span>
+          <span className="text-xs font-semibold">Versi baru MATS Prep tersedia</span>
           <button
             type="button"
             onClick={applyUpdate}

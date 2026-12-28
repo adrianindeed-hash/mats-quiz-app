@@ -54,7 +54,7 @@ export default function Header({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-bold tracking-tight text-sm sm:text-base text-slate-900 dark:text-zinc-100">
-                ATS SWORD
+                MATS Prep
               </span>
               <span className="hidden sm:inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-500/12 dark:text-sky-300 dark:border-sky-500/25">
                 {MATS_METADATA.effectiveLabel} • ICAO

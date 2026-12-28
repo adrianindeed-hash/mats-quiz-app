@@ -32,7 +32,7 @@ export default function InstallModal({ open, isOfflineReady, onClose }) {
             </div>
             <div>
               <h2 id="install-modal-title" className="font-bold text-base sm:text-lg">
-                Install ATS SWORD App
+                Install MATS Prep App
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400">
                 Runs standalone with full offline question bank access.

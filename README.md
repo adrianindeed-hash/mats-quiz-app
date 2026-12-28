@@ -1,4 +1,4 @@
-# ATS SWORD — MATS Interactive Quiz (August 2026)
+# MATS Prep — MATS Interactive Assessment (August 2026)
 
 Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air Traffic Services (MATS) — 1st Edition, August 2026 Amendment (Effective 25-Aug-26)** dalam bahasa **ICAO Aviation English**.
 
@@ -29,7 +29,7 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 
 ### 4. Dashboard Admin Rekap Tersembunyi (Dilindungi `EXAM_ADMIN_KEY`)
 - **Tidak ada tombol Rekap maupun Export kunci jawaban yang terlihat** di header peserta.
-- Akses khusus admin: buka URL hash **`/#rekap`** atau lakukan **ketuk/klik 5× cepat pada logo `ATS SWORD`** (di halaman awal/hasil), lalu masukkan **`EXAM_ADMIN_KEY`**.
+- Akses khusus admin: buka URL hash **`/#rekap`** atau lakukan **ketuk/klik 5× cepat pada logo `MATS Prep`** (di halaman awal/hasil), lalu masukkan **`EXAM_ADMIN_KEY`**.
 - Fitur analitik & manajemen lengkap:
   - KPI agregat, perbandingan per unit (`TWR` / `APP` / `ACC`), dan **Ringkasan per Cabang / Lokasi** (klik cabang untuk filter langsung).
   - Peringkat kesalahan terbanyak per **Part / Volume**.
@@ -39,10 +39,10 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
   - Kolom **`Attempt #`** & **`Tab Switch`** di tabel peserta, modal detail jawaban lengkap dengan pembahasan, **Hapus Batch (checkbox)**, **Print / PDF**, **Export CSV**, dan **Export JSON**.
 
 ### 5. PWA, Keamanan & Dark Mode
-- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-6`) mem-bypass seluruh request `/api/*` dan menampilkan toast **"Versi baru ATS SWORD tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
-- Header CSP ketat & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
-- Code-splitting Vite 8 / Rolldown untuk `vendor-react`, `question-bank`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan (<500 kB per chunk).
-- Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman.
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-8`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
+- Header CSP ketat (`object-src 'none'`, `upgrade-insecure-requests`) & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
+- Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
+- Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman via [`public/theme-init.js`](public/theme-init.js).
 
 ## Bank Soal 300 Pertanyaan Unik
 
@@ -61,18 +61,19 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 
 ```text
 ├── api/
-│   └── exam-results.js        # Vercel Node.js Function (POST idempoten, GET + attempt#, DELETE single/batch)
+│   └── exam-results.js        # Vercel Node.js Function (POST origin check + idempoten, GET + Runtime Cache, DELETE)
 ├── lib/
-│   └── examServer.js          # Validasi, timing-safe auth, attempt numbering, agregasi & batch safety
-├── public/                    # Ikon PWA SVG/PNG, manifest.json, sw.js
+│   ├── examCache.js           # Vercel Runtime Cache (summary/list caching + tag invalidation)
+│   └── examServer.js          # Validasi, origin check, timing-safe auth, attempt numbering, agregasi & batch safety
+├── public/                    # Ikon PWA SVG/PNG, og-image.png, theme-init.js, manifest.json, sw.js
 ├── src/
-│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal
-│   ├── data/                  # modules.js (EXAM_STRATIFIED_QUOTAS & EXAM_DIFFICULTY_TARGETS), brief.js, part1–2, part3Vol1–5, index.js
+│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal (lazy)
+│   ├── data/                  # modules.js, bankStats.js, loadQuestionBank.js, brief.js, part1–2, part3Vol1–5, index.js
 │   ├── hooks/                 # useTheme.js, usePwaInstall.js
-│   ├── utils/                 # quiz.js (balanced sliders, double-stratified anti-repeat exam, analytics, CSV), examSync.js (silent retry queue)
+│   ├── utils/                 # quiz.js (balanced sliders, double-stratified anti-repeat exam, analytics, CSV), examCue.js, examSync.js
 │   ├── App.jsx
 │   ├── index.css              # Tailwind v4 Dark Mode + @media print rules
-│   └── main.jsx
+│   └── main.jsx               # Entry point + @vercel/analytics (prod only)
 ├── tests/
 │   ├── examApi.test.js
 │   ├── questionBank.test.js
