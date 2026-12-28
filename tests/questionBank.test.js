@@ -214,14 +214,31 @@ describe('MATS August 2026 Question Bank Integrity', () => {
     ).toBeLessThanOrEqual(1.18);
   });
 
-  it('provides MATS Brief cards and clause references for all 7 modules', () => {
+  it('provides comprehensive MATS Brief cards, unique IDs, units, and clause references for all 7 modules', () => {
     expect(MATS_BRIEF_MODULES.map((m) => m.id)).toEqual(EXPECTED_MODULE_IDS);
+    const validUnits = new Set(['TWR', 'APP', 'ACC']);
+    const seenCardIds = new Set();
+    let totalCards = 0;
+
     for (const mod of MATS_BRIEF_MODULES) {
-      expect(mod.cards.length, `Module ${mod.id} brief should have cards`).toBeGreaterThanOrEqual(3);
+      expect(mod.cards.length, `Module ${mod.id} brief should have >= 8 cards`).toBeGreaterThanOrEqual(8);
+      totalCards += mod.cards.length;
       for (const card of mod.cards) {
         expect(card.id.trim().length).toBeGreaterThan(0);
+        expect(seenCardIds.has(card.id), `Duplicate brief card ID: ${card.id}`).toBe(false);
+        seenCardIds.add(card.id);
         expect(card.title.trim().length).toBeGreaterThan(0);
         expect(card.reference.trim().length).toBeGreaterThan(0);
+        expect(Array.isArray(card.units) && card.units.length > 0, `Brief card ${card.id} must have units`).toBe(
+          true
+        );
+        for (const u of card.units) {
+          expect(validUnits.has(u), `Invalid unit "${u}" on brief card ${card.id}`).toBe(true);
+        }
+        expect(
+          Array.isArray(card.keywords) && card.keywords.length > 0,
+          `Brief card ${card.id} must have keywords`
+        ).toBe(true);
         const hasBody =
           (Array.isArray(card.bullets) && card.bullets.length > 0) ||
           Boolean(card.table && card.table.rows.length > 0) ||
@@ -231,6 +248,8 @@ describe('MATS August 2026 Question Bank Integrity', () => {
         );
       }
     }
+
+    expect(totalCards).toBeGreaterThanOrEqual(70);
   });
 
   it('keeps lightweight bankStats.js counts 100% synchronized with QUESTION_BANK', () => {

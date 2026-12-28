@@ -6,15 +6,10 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 
 ## Fitur Utama
 
-### 1. Exam Mode (Ujian Resmi 50 Soal • 15 Detik / Soal • Double-Stratified & Anti-Repeat)
-- **Identitas Peserta:** Wajib mengisi **Nama Lengkap**, **Unit Dinas** (`TWR`, `APP`, atau `ACC`), dan opsional **Cabang / Lokasi** (mis. JATSC, MATSC, Bali).
-- **Layar Siap-Siap (`3-2-1` Countdown):** Sebelum timer 15 detik Soal #1 berjalan, tampil hitung mundur 3 detik dengan tombol **`Mulai Sekarang`** (`Enter` / `Space`) sehingga peserta tidak kehilangan detik awal.
-- **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 5`, `Part 2: 6`, `Vol. I: 6`, `Vol. II: 9`, `Vol. III: 8`, `Vol. IV: 8`, `Vol. V: 8`) **dan** proporsi tingkat kesulitan (`Easy: 15`, `Medium: 23`, `Hard: 12`).
-- **Anti-Repeat Memory:** Menyimpan riwayat ID soal ujian yang sudah selesai di `localStorage` (kapasitas 250 soal) sehingga percobaan berulang selalu memprioritaskan soal yang belum pernah muncul.
-- **Timer 15 Detik per Soal:** Progress bar berubah warna (`sky → amber ≤5s → rose ≤3s`) dengan opsi **Audio / Haptic Cue** halus *(default OFF, dapat di-mute kapan saja tanpa mereset timer)* dan otomatis lanjut saat waktu habis (`Timed Out`).
-- **Blind Scoring & Proteksi Ujian:** Tidak ada tombol unduh kunci jawaban di header peserta; klik jawaban langsung mengunci secara netral; seleksi teks, copy, dan context-menu dinonaktifkan; peringatan `beforeunload` mencegah refresh tak sengaja; perpindahan tab/aplikasi dicatat secara senyap setelah hitung mundur selesai.
-- **Hasil, Learning Loop & Cetak PDF:** Skor, status lulus (≥75%), timeout, rata-rata waktu jawab, **akurasi per tingkat kesulitan (`Easy / Medium / Hard`)**, sorotan **Part/Volume dengan kesalahan terbanyak** lengkap dengan tombol 1-klik **`Review [Modul] in MATS Brief`**, pintasan `Brief →` di setiap kartu modul yang salah, review referensi klausul MATS, serta tombol **Print / PDF**.
-- **Silent Cloud Auto-Save:** Hasil dikirim diam-diam ke **Vercel Private Blob** via `fetch(..., { keepalive: true })` dengan antrean retry offline (`localStorage`) dan `clientSubmissionId` idempoten (tanpa notifikasi UI kepada peserta).
+### 1. MATS Brief (Default Landing • 73 Topik Handbook & Tabel Referensi — ICAO Aviation English)
+- Tab utama pertama yang dimuat secara *lazy* (`React.lazy`) berisi **73 kartu materi padat & tabel cepat** di seluruh **7 modul MATS** (`Part 1: 8`, `Part 2: 9`, `Vol. I: 8`, `Vol. II: 14`, `Vol. III: 11`, `Vol. IV: 11`, `Vol. V: 12`), mencakup materi inti ATC yang diujikan maupun referensi operasional penting lintas unit.
+- **Filter Relevansi Unit (`All Units / TWR / APP / ACC`)** dan **Quick Jump Pills** untuk melompat cepat ke topik dalam modul aktif.
+- **Quick Search** lintas semua modul dengan lencana jumlah kecocokan, visualisasi **ATC Light Signals** (`Fig. 6-2` & `Fig. 6-3`), tabel **AFTN Designators**, **16 ATS Message Codes**, **Units of Measurement**, **RRSM Matrix**, **Airspace A–G**, **VSM**, **FPS Colours & Annotations (App. 8)**, **Indonesian Cruising Levels (App. 10)**, tombol **`Practice This Module`**, dan **`Print / PDF`**.
 
 ### 2. Practice Mode (Auto-Balanced 100% Sliders, Unit Presets & Personal Mistake Bank)
 - **Coupled 100%-Invariant Sliders:** Menaikkan bobot salah satu modul otomatis menurunkan modul aktif lain secara proporsional sehingga total selalu tepat **100%**. Jika hanya 1 modul aktif, slider terkunci di `100%`.
@@ -23,9 +18,14 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 - Tombol pintas **`Brief`** di setiap kartu modul untuk langsung membuka ringkasan **MATS Brief** modul terkait.
 - Filter tingkat kesulitan (`All Levels`, `Easy`, `Medium`, `Hard`), filter **Apr/Aug 2026 Amendments Only** (74 soal), pilihan sesi `10 / 20 / 30 / 50 / 100`, toggle **Auto-Advance (5s)**, dan pintasan keyboard (`A–D` / `1–4`, `Enter` / `→`).
 
-### 3. MATS Brief (Ringkasan & Tabel Referensi — ICAO Aviation English)
-- Tab ke-3 yang dimuat secara *lazy* (`React.lazy`) berisi ringkasan padat & tabel cepat untuk seluruh **7 modul MATS** yang selaras 1-ke-1 dengan bank **300 soal** (`Part 1: 30`, `Part 2: 40`, `Vol. I: 35`, `Vol. II: 55`, `Vol. III: 45`, `Vol. IV: 45`, `Vol. V: 50`).
-- **Quick Search** lintas semua modul dengan lencana jumlah kecocokan, visualisasi **ATC Light Signals** (`Fig. 6-2` & `Fig. 6-3`), tabel **Airspace A–G**, **Vertical Separation Minimum (VSM)**, **Indonesian Cruising Levels (App. 10)**, tombol **`Practice This Module`**, dan **`Print / PDF`**.
+### 3. Exam Mode (Immersive Focused Shell • 50 Soal • 15 Detik / Soal • Anti-Repeat)
+- **Ruang Ujian Fokus (`ExamModeShell`):** Saat masuk ke **Exam Mode**, navigasi utama & tab disembunyikan dan berganti ke bar atas minimalis (**`← Keluar Mode Ujian`** di kiri atas, badge **`EXAM MODE • BLIND ASSESSMENT`** di tengah, serta toggle **Dark/Light** dan **Fullscreen opsional** di kanan atas jika didukung browser).
+- **Briefing Aturan & Persetujuan (`ExamBriefing`):** Menampilkan 4 kartu aturan ujian beranimasi, input identitas peserta (**Nama Lengkap**, **Unit Dinas** `TWR`/`APP`/`ACC`, opsional **Cabang / Lokasi**), toggle **Audio/Haptic Cue** halus *(default OFF)*, serta checkbox persetujuan wajib **`"Saya siap & memahami aturan ujian"`** sebelum tombol **`Mulai Ujian`** aktif.
+- **Layar Siap-Siap (`3-2-1` Countdown):** Sebelum timer 15 detik Soal #1 berjalan, tampil hitung mundur 3 detik dengan tombol **`Mulai Sekarang`** (`Enter` / `Space`) sehingga peserta tidak kehilangan detik awal.
+- **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 5`, `Part 2: 6`, `Vol. I: 6`, `Vol. II: 9`, `Vol. III: 8`, `Vol. IV: 8`, `Vol. V: 8`) **dan** proporsi tingkat kesulitan (`Easy: 15`, `Medium: 23`, `Hard: 12`), dengan **Anti-Repeat Memory** (`localStorage`, kapasitas 250 soal).
+- **Blind Scoring & Proteksi Ujian:** Tidak ada tombol unduh kunci jawaban di header peserta; klik jawaban langsung mengunci secara netral; seleksi teks, copy, dan context-menu dinonaktifkan; peringatan `beforeunload` dan konfirmasi keluar mencegah kehilangan progres tak sengaja; perpindahan tab/aplikasi dicatat secara senyap setelah hitung mundur selesai.
+- **Hasil, Learning Loop & Cetak PDF:** Skor, status lulus (≥75%), timeout, rata-rata waktu jawab, **akurasi per tingkat kesulitan (`Easy / Medium / Hard`)**, sorotan **Part/Volume dengan kesalahan terbanyak** lengkap dengan tombol 1-klik **`Review [Modul] in MATS Brief`**, pintasan `Brief →` di setiap kartu modul yang salah, review referensi klausul MATS, serta tombol **Print / PDF**.
+- **Silent Cloud Auto-Save:** Hasil dikirim diam-diam ke **Vercel Private Blob** via `fetch(..., { keepalive: true })` dengan antrean retry offline (`localStorage`) dan `clientSubmissionId` idempoten (tanpa notifikasi UI kepada peserta).
 
 ### 4. Dashboard Admin Rekap Tersembunyi (Dilindungi `EXAM_ADMIN_KEY`)
 - **Tidak ada tombol Rekap maupun Export kunci jawaban yang terlihat** di header peserta.
@@ -39,9 +39,9 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
   - Kolom **`Attempt #`** & **`Tab Switch`** di tabel peserta, modal detail jawaban lengkap dengan pembahasan, **Hapus Batch (checkbox)**, **Print / PDF**, **Export CSV**, dan **Export JSON**.
 
 ### 5. PWA, Keamanan & Dark Mode
-- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-8`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-9`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
 - Header CSP ketat (`object-src 'none'`, `upgrade-insecure-requests`) & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
-- Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
+- Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `ExamModeShell`, `ExamBriefing`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
 - Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman via [`public/theme-init.js`](public/theme-init.js).
 
 ## Bank Soal 300 Pertanyaan Unik
@@ -67,12 +67,12 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 │   └── examServer.js          # Validasi, origin check, timing-safe auth, attempt numbering, agregasi & batch safety
 ├── public/                    # Ikon PWA SVG/PNG, og-image.png, theme-init.js, manifest.json, sw.js
 ├── src/
-│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal (lazy)
-│   ├── data/                  # modules.js, bankStats.js, loadQuestionBank.js, brief.js, part1–2, part3Vol1–5, index.js
+│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), ExamModeShell (lazy), ExamBriefing (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal (lazy)
+│   ├── data/                  # modules.js, bankStats.js, loadQuestionBank.js, brief.js (73 cards), part1–2, part3Vol1–5, index.js
 │   ├── hooks/                 # useTheme.js, usePwaInstall.js
 │   ├── utils/                 # quiz.js (balanced sliders, double-stratified anti-repeat exam, analytics, CSV), examCue.js, examSync.js
 │   ├── App.jsx
-│   ├── index.css              # Tailwind v4 Dark Mode + @media print rules
+│   ├── index.css              # Tailwind v4 Dark Mode + exam entrance animations + @media print rules
 │   └── main.jsx               # Entry point + @vercel/analytics (prod only)
 ├── tests/
 │   ├── examApi.test.js

@@ -40,11 +40,15 @@ import ConfigScreen from './components/ConfigScreen.jsx';
 const loadInstallModal = () => import('./components/InstallModal.jsx');
 const loadQuizScreen = () => import('./components/QuizScreen.jsx');
 const loadExamScreen = () => import('./components/ExamScreen.jsx');
+const loadExamModeShell = () => import('./components/ExamModeShell.jsx');
+const loadExamBriefing = () => import('./components/ExamBriefing.jsx');
 const loadResultsScreen = () => import('./components/ResultsScreen.jsx');
 
 const InstallModal = lazy(loadInstallModal);
 const QuizScreen = lazy(loadQuizScreen);
 const ExamScreen = lazy(loadExamScreen);
+const ExamModeShell = lazy(loadExamModeShell);
+const ExamBriefing = lazy(loadExamBriefing);
 const ResultsScreen = lazy(loadResultsScreen);
 const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
 
@@ -57,6 +61,21 @@ const RECENT_EXAM_IDS_CAP = Math.max(0, BANK_TOTAL_COUNT - EXAM_CONFIG.totalQues
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_UNIT_IDS = new Set(ATS_UNITS.map((u) => u.id));
 const QUESTION_ID_RE = /^MATS-[A-Z0-9-]+$/;
+
+function exitBrowserFullscreen() {
+  try {
+    if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+      document.exitFullscreen().catch(() => {});
+    } else if (
+      document.webkitFullscreenElement &&
+      typeof document.webkitExitFullscreen === 'function'
+    ) {
+      document.webkitExitFullscreen();
+    }
+  } catch {
+    // Ignore fullscreen exit errors
+  }
+}
 
 function isRekapHash() {
   return window.location.hash.toLowerCase() === '#rekap';
@@ -208,7 +227,7 @@ export default function App() {
     dismissUpdate,
   } = usePwaInstall();
 
-  const [homeMode, setHomeMode] = useState('exam'); // 'exam' | 'practice' | 'brief'
+  const [homeMode, setHomeMode] = useState('brief'); // 'brief' | 'practice'
   const [briefModuleId, setBriefModuleId] = useState('Part 1');
   const [participant, setParticipant] = useState(loadSavedParticipant);
   const [mistakeIds, setMistakeIds] = useState(loadMistakeIds);
@@ -218,7 +237,7 @@ export default function App() {
   const [config, setConfig] = useState(loadSavedConfig);
   const [configError, setConfigError] = useState('');
   const [startingSession, setStartingSession] = useState(false);
-  const [screen, setScreen] = useState(() => (isRekapHash() ? 'admin' : 'welcome')); // 'welcome' | 'quiz' | 'exam' | 'results' | 'admin'
+  const [screen, setScreen] = useState(() => (isRekapHash() ? 'admin' : 'welcome')); // 'welcome' | 'exam-briefing' | 'quiz' | 'exam' | 'results' | 'admin'
   const [quizMode, setQuizMode] = useState('practice'); // 'exam' | 'practice'
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
@@ -318,6 +337,8 @@ export default function App() {
 
   const preloadExamAssets = useCallback(() => {
     preloadQuestionBank();
+    loadExamModeShell().catch(() => {});
+    loadExamBriefing().catch(() => {});
     loadExamScreen().catch(() => {});
   }, []);
 
@@ -325,6 +346,24 @@ export default function App() {
     preloadQuestionBank();
     loadQuizScreen().catch(() => {});
   }, []);
+
+  const handleEnterExamMode = useCallback(() => {
+    setExamError('');
+    setConfigError('');
+    preloadExamAssets();
+    setScreen('exam-briefing');
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [preloadExamAssets]);
+
+  const handleExitExamShell = useCallback(() => {
+    if (screen === 'exam') {
+      setShowExitConfirm(true);
+    } else {
+      exitBrowserFullscreen();
+      setExamError('');
+      setScreen('welcome');
+    }
+  }, [screen]);
 
   const launchPreparedSession = useCallback((items, mode) => {
     const prepared = shuffleArray(items).map((q) => ({
@@ -584,6 +623,7 @@ export default function App() {
         setMistakeIds((prev) => applyMistakeUpdates(prev, nextHistory));
         appendRecentExamIds(nextHistory.map((item) => item.questionId));
         appendLocalExamBackup(payload);
+        exitBrowserFullscreen();
         setFinalElapsedSeconds(elapsedSecs);
         setScreen('results');
         submitExamSilently(payload);
@@ -620,21 +660,24 @@ export default function App() {
   }, []);
 
   const isExamActive = screen === 'exam';
+  const isExamShellOpen = screen === 'exam-briefing' || screen === 'exam';
   const allowSecretTap = screen === 'welcome' || screen === 'results';
 
   return (
     <div className="min-h-screen transition-colors duration-300 font-sans selection:bg-sky-500 selection:text-white bg-[#f8fafc] text-slate-800 dark:bg-[#14171c] dark:text-zinc-200">
-      <Header
-        questionCount={BANK_TOTAL_COUNT}
-        darkMode={darkMode}
-        onToggleTheme={toggleTheme}
-        isInstalled={isInstalled}
-        isOfflineReady={isOfflineReady}
-        onInstallClick={handleInstallClick}
-        onLogoClick={handleLogoClick}
-        allowSecretTap={allowSecretTap}
-        onSecretAdminOpen={() => setScreen('admin')}
-      />
+      {!isExamShellOpen && (
+        <Header
+          questionCount={BANK_TOTAL_COUNT}
+          darkMode={darkMode}
+          onToggleTheme={toggleTheme}
+          isInstalled={isInstalled}
+          isOfflineReady={isOfflineReady}
+          onInstallClick={handleInstallClick}
+          onLogoClick={handleLogoClick}
+          allowSecretTap={allowSecretTap}
+          onSecretAdminOpen={() => setScreen('admin')}
+        />
+      )}
 
       {showInstallModal && (
         <Suspense fallback={null}>
@@ -681,6 +724,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setShowExitConfirm(false);
+                  exitBrowserFullscreen();
                   setScreen('welcome');
                 }}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
@@ -692,206 +736,238 @@ export default function App() {
         </div>
       )}
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-        {screen === 'welcome' && (
-          <ConfigScreen
-            totalBankCount={BANK_TOTAL_COUNT}
-            homeMode={homeMode}
-            onSelectHomeMode={(nextMode) => {
-              setExamError('');
-              setConfigError('');
-              setHomeMode(nextMode);
-            }}
-            briefModuleId={briefModuleId}
-            onSelectBriefModule={(id) => setBriefModuleId(id)}
-            onOpenModuleBrief={handleOpenModuleBrief}
-            onPracticeSingleModule={(id) => {
-              setConfigError('');
-              setExamError('');
-              setConfig((prev) => {
-                const nextEnabled = Object.fromEntries(
-                  MODULE_IDS.map((modId) => [modId, modId === id])
-                );
-                const nextWeights = Object.fromEntries(
-                  MODULE_IDS.map((modId) => [modId, modId === id ? 100 : 0])
-                );
-                return {
-                  ...prev,
-                  enabledModules: nextEnabled,
-                  moduleWeights: nextWeights,
-                };
-              });
-              setHomeMode('practice');
-              window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-            }}
-            participant={participant}
-            onUpdateParticipant={(patch) => {
-              setExamError('');
-              setParticipant((prev) => ({ ...prev, ...patch }));
-            }}
-            examError={examError}
-            onStartExam={handleStartExam}
-            examCueEnabled={examCueEnabled}
-            onToggleExamCue={handleToggleExamCue}
-            enabledModules={config.enabledModules}
-            moduleWeights={config.moduleWeights}
-            selectedDifficulty={config.selectedDifficulty}
-            onlyAmendment2026={config.onlyAmendment2026}
-            sessionSize={config.sessionSize}
-            autoAdvance={config.autoAdvance}
-            allocationPreview={allocationPreview}
-            configError={configError}
-            onToggleModule={(id) => {
-              setConfigError('');
-              setConfig((prev) => {
-                const nextEnabled = { ...prev.enabledModules, [id]: !prev.enabledModules[id] };
-                return {
-                  ...prev,
-                  enabledModules: nextEnabled,
-                  moduleWeights: rebalanceWeightsOnToggle(
-                    MODULE_IDS,
-                    nextEnabled,
-                    prev.moduleWeights,
-                    id
-                  ),
-                };
-              });
-            }}
-            onWeightChange={(id, rawValue) => {
-              setConfigError('');
-              setConfig((prev) => ({
-                ...prev,
-                moduleWeights: rebalanceWeightsOnChange(
-                  MODULE_IDS,
-                  prev.enabledModules,
-                  prev.moduleWeights,
-                  id,
-                  rawValue
-                ),
-              }));
-            }}
-            onDistributeEqually={() => {
-              setConfigError('');
-              setConfig((prev) => ({
-                ...prev,
-                moduleWeights: distributeEqually(
-                  MODULE_IDS,
-                  prev.enabledModules,
-                  prev.moduleWeights
-                ),
-              }));
-            }}
-            onApplyPreset={(preset) => {
-              setConfigError('');
-              setConfig((prev) => ({
-                ...prev,
-                enabledModules: { ...preset.enabled },
-                moduleWeights: ensureBalancedWeights(MODULE_IDS, preset.enabled, preset.weights),
-              }));
-            }}
-            onSelectDifficulty={(diff) =>
-              setConfig((prev) => ({ ...prev, selectedDifficulty: diff }))
-            }
-            onToggleAmendmentOnly={() =>
-              setConfig((prev) => ({ ...prev, onlyAmendment2026: !prev.onlyAmendment2026 }))
-            }
-            onSelectSessionSize={(count) => setConfig((prev) => ({ ...prev, sessionSize: count }))}
-            onToggleAutoAdvance={() =>
-              setConfig((prev) => ({ ...prev, autoAdvance: !prev.autoAdvance }))
-            }
-            onStartQuiz={handleStartQuiz}
-            mistakeCount={mistakeIds.length}
-            onStartMistakeDrill={handleStartMistakeDrill}
-            onClearMistakeBank={handleClearMistakeBank}
-            onPreloadExam={preloadExamAssets}
-            onPreloadPractice={preloadPracticeAssets}
-            startingSession={startingSession}
-          />
-        )}
-
-        {screen === 'quiz' && (
-          <Suspense
-            fallback={
-              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
-                Loading practice session...
-              </div>
-            }
+      {isExamShellOpen ? (
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center p-8 text-sm text-slate-500 dark:text-zinc-400">
+              Entering Exam Mode...
+            </div>
+          }
+        >
+          <ExamModeShell
+            isActiveExam={isExamActive}
+            darkMode={darkMode}
+            onToggleTheme={toggleTheme}
+            onExitRequest={handleExitExamShell}
           >
-            <QuizScreen
-              sessionKey={sessionKey}
-              activeQuestions={activeQuestions}
-              currentIndex={currentIndex}
-              selectedOption={selectedOption}
-              isAnswered={isAnswered}
-              score={score}
-              autoAdvance={config.autoAdvance}
-              elapsedRef={elapsedRef}
-              onSelectAnswer={handleSelectPracticeAnswer}
-              onNextQuestion={handleNextPracticeQuestion}
-            />
-          </Suspense>
-        )}
+            {screen === 'exam-briefing' && (
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                    Loading exam briefing...
+                  </div>
+                }
+              >
+                <ExamBriefing
+                  participant={participant}
+                  onUpdateParticipant={(patch) => {
+                    setExamError('');
+                    setParticipant((prev) => ({ ...prev, ...patch }));
+                  }}
+                  examError={examError}
+                  onStartExam={handleStartExam}
+                  examCueEnabled={examCueEnabled}
+                  onToggleExamCue={handleToggleExamCue}
+                  startingSession={startingSession}
+                />
+              </Suspense>
+            )}
 
-        {screen === 'exam' && (
-          <Suspense
-            fallback={
-              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
-                Loading exam simulator...
-              </div>
-            }
-          >
-            <ExamScreen
-              sessionKey={sessionKey}
-              activeQuestions={activeQuestions}
-              currentIndex={currentIndex}
-              secondsPerQuestion={EXAM_CONFIG.secondsPerQuestion}
-              participant={participant}
-              onRecordAnswer={handleRecordExamAnswer}
-              onTabSwitch={handleTabSwitch}
-              onExamReady={handleExamReady}
-              examCueEnabled={examCueEnabled}
-              onToggleExamCue={handleToggleExamCue}
-            />
-          </Suspense>
-        )}
-
-        {screen === 'results' && (
-          <Suspense
-            fallback={
-              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
-                Loading results summary...
-              </div>
-            }
-          >
-            <ResultsScreen
-              mode={quizMode}
-              participant={participant}
-              totalQuestions={activeQuestions.length}
-              score={score}
-              elapsedSeconds={finalElapsedSeconds}
-              answerHistory={answerHistory}
-              onRetakeSameMix={quizMode === 'exam' ? handleStartExam : handleStartQuiz}
-              onRetakeMissed={handleRetakeMissed}
-              onChangeConfig={() => setScreen('welcome')}
+            {screen === 'exam' && (
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                    Loading exam simulator...
+                  </div>
+                }
+              >
+                <ExamScreen
+                  sessionKey={sessionKey}
+                  activeQuestions={activeQuestions}
+                  currentIndex={currentIndex}
+                  secondsPerQuestion={EXAM_CONFIG.secondsPerQuestion}
+                  participant={participant}
+                  onRecordAnswer={handleRecordExamAnswer}
+                  onTabSwitch={handleTabSwitch}
+                  onExamReady={handleExamReady}
+                  examCueEnabled={examCueEnabled}
+                  onToggleExamCue={handleToggleExamCue}
+                />
+              </Suspense>
+            )}
+          </ExamModeShell>
+        </Suspense>
+      ) : (
+        <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+          {screen === 'welcome' && (
+            <ConfigScreen
+              totalBankCount={BANK_TOTAL_COUNT}
+              homeMode={homeMode}
+              onSelectHomeMode={(nextMode) => {
+                setExamError('');
+                setConfigError('');
+                setHomeMode(nextMode);
+              }}
+              onEnterExamMode={handleEnterExamMode}
+              briefModuleId={briefModuleId}
+              onSelectBriefModule={(id) => setBriefModuleId(id)}
               onOpenModuleBrief={handleOpenModuleBrief}
+              onPracticeSingleModule={(id) => {
+                setConfigError('');
+                setExamError('');
+                setConfig((prev) => {
+                  const nextEnabled = Object.fromEntries(
+                    MODULE_IDS.map((modId) => [modId, modId === id])
+                  );
+                  const nextWeights = Object.fromEntries(
+                    MODULE_IDS.map((modId) => [modId, modId === id ? 100 : 0])
+                  );
+                  return {
+                    ...prev,
+                    enabledModules: nextEnabled,
+                    moduleWeights: nextWeights,
+                  };
+                });
+                setHomeMode('practice');
+                window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+              }}
+              enabledModules={config.enabledModules}
+              moduleWeights={config.moduleWeights}
+              selectedDifficulty={config.selectedDifficulty}
+              onlyAmendment2026={config.onlyAmendment2026}
+              sessionSize={config.sessionSize}
+              autoAdvance={config.autoAdvance}
+              allocationPreview={allocationPreview}
+              configError={configError}
+              onToggleModule={(id) => {
+                setConfigError('');
+                setConfig((prev) => {
+                  const nextEnabled = { ...prev.enabledModules, [id]: !prev.enabledModules[id] };
+                  return {
+                    ...prev,
+                    enabledModules: nextEnabled,
+                    moduleWeights: rebalanceWeightsOnToggle(
+                      MODULE_IDS,
+                      nextEnabled,
+                      prev.moduleWeights,
+                      id
+                    ),
+                  };
+                });
+              }}
+              onWeightChange={(id, rawValue) => {
+                setConfigError('');
+                setConfig((prev) => ({
+                  ...prev,
+                  moduleWeights: rebalanceWeightsOnChange(
+                    MODULE_IDS,
+                    prev.enabledModules,
+                    prev.moduleWeights,
+                    id,
+                    rawValue
+                  ),
+                }));
+              }}
+              onDistributeEqually={() => {
+                setConfigError('');
+                setConfig((prev) => ({
+                  ...prev,
+                  moduleWeights: distributeEqually(
+                    MODULE_IDS,
+                    prev.enabledModules,
+                    prev.moduleWeights
+                  ),
+                }));
+              }}
+              onApplyPreset={(preset) => {
+                setConfigError('');
+                setConfig((prev) => ({
+                  ...prev,
+                  enabledModules: { ...preset.enabled },
+                  moduleWeights: ensureBalancedWeights(MODULE_IDS, preset.enabled, preset.weights),
+                }));
+              }}
+              onSelectDifficulty={(diff) =>
+                setConfig((prev) => ({ ...prev, selectedDifficulty: diff }))
+              }
+              onToggleAmendmentOnly={() =>
+                setConfig((prev) => ({ ...prev, onlyAmendment2026: !prev.onlyAmendment2026 }))
+              }
+              onSelectSessionSize={(count) => setConfig((prev) => ({ ...prev, sessionSize: count }))}
+              onToggleAutoAdvance={() =>
+                setConfig((prev) => ({ ...prev, autoAdvance: !prev.autoAdvance }))
+              }
+              onStartQuiz={handleStartQuiz}
+              mistakeCount={mistakeIds.length}
+              onStartMistakeDrill={handleStartMistakeDrill}
+              onClearMistakeBank={handleClearMistakeBank}
+              onPreloadExam={preloadExamAssets}
+              onPreloadPractice={preloadPracticeAssets}
+              startingSession={startingSession}
             />
-          </Suspense>
-        )}
+          )}
 
-        {screen === 'admin' && (
-          <Suspense
-            fallback={
-              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
-                Loading admin dashboard...
-              </div>
-            }
-          >
-            <AdminDashboard onBack={handleBackFromAdmin} />
-          </Suspense>
-        )}
-      </main>
+          {screen === 'quiz' && (
+            <Suspense
+              fallback={
+                <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                  Loading practice session...
+                </div>
+              }
+            >
+              <QuizScreen
+                sessionKey={sessionKey}
+                activeQuestions={activeQuestions}
+                currentIndex={currentIndex}
+                selectedOption={selectedOption}
+                isAnswered={isAnswered}
+                score={score}
+                autoAdvance={config.autoAdvance}
+                elapsedRef={elapsedRef}
+                onSelectAnswer={handleSelectPracticeAnswer}
+                onNextQuestion={handleNextPracticeQuestion}
+              />
+            </Suspense>
+          )}
 
-      {updateAvailable && screen !== 'exam' && screen !== 'quiz' && (
+          {screen === 'results' && (
+            <Suspense
+              fallback={
+                <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                  Loading results summary...
+                </div>
+              }
+            >
+              <ResultsScreen
+                mode={quizMode}
+                participant={participant}
+                totalQuestions={activeQuestions.length}
+                score={score}
+                elapsedSeconds={finalElapsedSeconds}
+                answerHistory={answerHistory}
+                onRetakeSameMix={quizMode === 'exam' ? handleStartExam : handleStartQuiz}
+                onRetakeMissed={handleRetakeMissed}
+                onChangeConfig={() => setScreen('welcome')}
+                onOpenModuleBrief={handleOpenModuleBrief}
+              />
+            </Suspense>
+          )}
+
+          {screen === 'admin' && (
+            <Suspense
+              fallback={
+                <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                  Loading admin dashboard...
+                </div>
+              }
+            >
+              <AdminDashboard onBack={handleBackFromAdmin} />
+            </Suspense>
+          )}
+        </main>
+      )}
+
+      {updateAvailable && !isExamShellOpen && screen !== 'quiz' && (
         <div
           role="status"
           aria-live="polite"

@@ -1,8 +1,23 @@
 import React, { useDeferredValue, useMemo, useState } from 'react';
-import { BookOpen, Search, X, Printer, ArrowRight, FileText } from 'lucide-react';
+import { BookOpen, Search, X, Printer, ArrowRight, FileText, Hash } from 'lucide-react';
 import { MATS_BRIEF_MODULES } from '../data/brief.js';
 import { MODULE_COUNTS } from '../data/bankStats.js';
 import { MATS_METADATA } from '../data/modules.js';
+
+const UNIT_FILTERS = [
+  { id: 'ALL', label: 'All Units' },
+  { id: 'TWR', label: 'TWR' },
+  { id: 'APP', label: 'APP' },
+  { id: 'ACC', label: 'ACC' },
+];
+
+const ALL_UNITS = ['TWR', 'APP', 'ACC'];
+
+function cardMatchesUnit(card, unitFilter) {
+  if (unitFilter === 'ALL') return true;
+  const units = Array.isArray(card.units) && card.units.length > 0 ? card.units : ALL_UNITS;
+  return units.includes(unitFilter);
+}
 
 function cardMatchesQuery(card, query) {
   if (!query) return true;
@@ -17,8 +32,22 @@ function cardMatchesQuery(card, query) {
       ? card.lightSignals.flatMap((s) => [s.label, s.inFlight, s.onGround])
       : []),
   ];
-  const combined = haystacks.join(' ').toLowerCase();
-  return combined.includes(query);
+  return haystacks.join(' ').toLowerCase().includes(query);
+}
+
+function unitBadgeTone(unit) {
+  if (unit === 'TWR') {
+    return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/12 dark:text-emerald-300 dark:border-emerald-500/30';
+  }
+  if (unit === 'APP') {
+    return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/12 dark:text-sky-300 dark:border-sky-500/30';
+  }
+  return 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/12 dark:text-indigo-300 dark:border-indigo-500/30';
+}
+
+function shortJumpLabel(title) {
+  const cleaned = title.replace(/\s*\([^)]*\)/g, '').trim();
+  return cleaned.length > 34 ? `${cleaned.slice(0, 32).trim()}…` : cleaned;
 }
 
 function LightSignalDot({ color, pattern }) {
@@ -56,22 +85,28 @@ export default function MatsBrief({
   onPracticeModule,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [unitFilter, setUnitFilter] = useState('ALL');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const trimmedQuery = deferredSearchQuery.trim().toLowerCase();
 
   const matchesByModule = useMemo(() => {
     const map = {};
     for (const mod of MATS_BRIEF_MODULES) {
-      map[mod.id] = trimmedQuery
-        ? mod.cards.filter((card) => cardMatchesQuery(card, trimmedQuery))
-        : mod.cards;
+      map[mod.id] = mod.cards.filter(
+        (card) => cardMatchesUnit(card, unitFilter) && cardMatchesQuery(card, trimmedQuery)
+      );
     }
     return map;
-  }, [trimmedQuery]);
+  }, [trimmedQuery, unitFilter]);
 
   const totalMatches = useMemo(
     () => Object.values(matchesByModule).reduce((sum, list) => sum + list.length, 0),
     [matchesByModule]
+  );
+
+  const totalBriefCount = useMemo(
+    () => MATS_BRIEF_MODULES.reduce((sum, mod) => sum + mod.cards.length, 0),
+    []
   );
 
   const activeModule =
@@ -79,7 +114,7 @@ export default function MatsBrief({
 
   const displayedEntries = useMemo(() => {
     if (!trimmedQuery) {
-      return activeModule.cards.map((card) => ({
+      return (matchesByModule[activeModule.id] || []).map((card) => ({
         mod: activeModule,
         card,
       }));
@@ -94,46 +129,83 @@ export default function MatsBrief({
     return entries;
   }, [trimmedQuery, activeModule, matchesByModule]);
 
+  const handleJumpToCard = (cardId) => {
+    const el = document.getElementById(`brief-${cardId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const hasActiveFilter = Boolean(trimmedQuery) || unitFilter !== 'ALL';
+
   return (
     <div className="space-y-5">
-      {/* Header + Quick Search */}
+      {/* Header + Quick Search + Unit Filter */}
       <div className="rounded-2xl border p-5 sm:p-6 bg-white border-slate-200/90 shadow-lg shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-zinc-800">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-zinc-800">
           <div className="flex items-start gap-3">
             <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300 shrink-0">
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100">
-                MATS Quick Brief &amp; Reference Tables
+                MATS Quick Brief &amp; ATC Handbook ({totalBriefCount} Topics)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400">
-                Concise ICAO Aviation English summaries aligned with the {MATS_METADATA.edition}{' '}
+                Concise ICAO Aviation English references aligned with the {MATS_METADATA.edition}{' '}
                 (Eff. {MATS_METADATA.effectiveLabel}).
               </p>
             </div>
           </div>
 
-          <div className="relative w-full md:w-72 no-print">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search e.g. FL200, 7600, MSAW..."
-              aria-label="Search MATS Brief across all modules"
-              className="w-full pl-10 pr-9 py-2.5 rounded-xl border text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-zinc-200 dark:hover:bg-zinc-700/70 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 no-print">
+            {/* Unit Relevance Filter */}
+            <div
+              className="inline-flex items-center p-1 rounded-xl border bg-slate-50 border-slate-200/90 dark:bg-[#14171c] dark:border-zinc-800 shrink-0"
+              role="group"
+              aria-label="Filter MATS Brief by ATC unit"
+            >
+              {UNIT_FILTERS.map((u) => {
+                const active = unitFilter === u.id;
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setUnitFilter(u.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    {u.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative w-full sm:w-64 lg:w-60">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search RCF, RRSM, ACAS, ZTZ..."
+                aria-label="Search MATS Brief across all modules"
+                className="w-full pl-10 pr-9 py-2 rounded-xl border text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-zinc-200 dark:hover:bg-zinc-700/70 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -145,9 +217,8 @@ export default function MatsBrief({
         >
           {MATS_BRIEF_MODULES.map((mod) => {
             const isActive = !trimmedQuery && mod.id === activeModule.id;
-            const matchCount = (matchesByModule[mod.id] || []).length;
-            const bankCount = MODULE_COUNTS[mod.id] || 0;
-            const hasNoMatch = Boolean(trimmedQuery) && matchCount === 0;
+            const visibleCount = (matchesByModule[mod.id] || []).length;
+            const hasNoMatch = hasActiveFilter && visibleCount === 0;
 
             return (
               <button
@@ -168,27 +239,17 @@ export default function MatsBrief({
                 }`}
               >
                 <span>{mod.id}</span>
-                {trimmedQuery ? (
-                  <span
-                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                      matchCount > 0
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                        : 'bg-slate-200 text-slate-500 dark:bg-zinc-800 dark:text-zinc-500'
-                    }`}
-                  >
-                    {matchCount}
-                  </span>
-                ) : (
-                  <span
-                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                      isActive
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
+                    trimmedQuery && visibleCount > 0
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                      : isActive
                         ? 'bg-white/20 text-white'
                         : 'bg-white border border-slate-200 text-slate-500 dark:bg-[#181b21] dark:border-zinc-700 dark:text-zinc-400'
-                    }`}
-                  >
-                    {bankCount}Q
-                  </span>
-                )}
+                  }`}
+                >
+                  {visibleCount}
+                </span>
               </button>
             );
           })}
@@ -197,7 +258,8 @@ export default function MatsBrief({
         {trimmedQuery && (
           <div className="mt-3 text-xs text-slate-500 dark:text-zinc-400 no-print">
             Showing <strong className="text-slate-800 dark:text-zinc-100">{totalMatches}</strong>{' '}
-            matching card{totalMatches === 1 ? '' : 's'} across all 7 modules for{' '}
+            matching topic{totalMatches === 1 ? '' : 's'} across all 7 modules
+            {unitFilter !== 'ALL' ? ` for ${unitFilter}` : ''} matching{' '}
             <span className="font-mono font-semibold text-sky-700 dark:text-sky-300">
               &ldquo;{searchQuery.trim()}&rdquo;
             </span>
@@ -206,14 +268,19 @@ export default function MatsBrief({
         )}
       </div>
 
-      {/* Active Module Banner (hidden while showing cross-module search results) */}
+      {/* Active Module Banner + Quick Jump Pills */}
       {!trimmedQuery && (
-        <div className="rounded-2xl border p-5 sm:p-6 bg-gradient-to-br from-sky-50/90 via-white to-cyan-50/50 border-sky-200/80 dark:from-sky-950/35 dark:via-[#1b1f26] dark:to-[#181b21] dark:border-sky-500/25">
+        <div className="rounded-2xl border p-5 sm:p-6 bg-gradient-to-br from-sky-50/90 via-white to-cyan-50/50 border-sky-200/80 dark:from-sky-950/35 dark:via-[#1b1f26] dark:to-[#181b21] dark:border-sky-500/25 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+              <div className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
                 <FileText className="w-3.5 h-3.5" />
                 <span>{activeModule.partLabel}</span>
+                <span className="text-slate-300 dark:text-zinc-600">•</span>
+                <span className="font-mono">
+                  {displayedEntries.length} Topic{displayedEntries.length === 1 ? '' : 's'}
+                  {unitFilter !== 'ALL' ? ` (${unitFilter})` : ''}
+                </span>
                 <span className="text-slate-300 dark:text-zinc-600">•</span>
                 <span className="font-mono">{MODULE_COUNTS[activeModule.id] || 0} Bank Qs</span>
               </div>
@@ -245,6 +312,27 @@ export default function MatsBrief({
               </button>
             </div>
           </div>
+
+          {displayedEntries.length > 1 && (
+            <div className="pt-3.5 border-t border-sky-200/70 dark:border-sky-500/20 no-print">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2">
+                <Hash className="w-3 h-3" />
+                <span>Quick Jump</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {displayedEntries.map(({ card }) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => handleJumpToCard(card.id)}
+                    className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors bg-white/85 border-slate-200/90 text-slate-700 hover:border-sky-400 hover:text-sky-700 hover:bg-sky-50 dark:bg-[#1f242d] dark:border-zinc-700/80 dark:text-zinc-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300 cursor-pointer"
+                  >
+                    {shortJumpLabel(card.title)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -252,153 +340,188 @@ export default function MatsBrief({
       {displayedEntries.length === 0 ? (
         <div className="rounded-2xl border p-8 text-center bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
           <p className="text-sm font-semibold text-slate-700 dark:text-zinc-200">
-            No brief cards across the 7 MATS modules match &ldquo;{searchQuery.trim()}&rdquo;.
+            No brief topics match the current search or unit filter.
           </p>
           <p className="text-xs mt-1 text-slate-500 dark:text-zinc-400">
-            Try a shorter keyword like &ldquo;FL200&rdquo;, &ldquo;MSAW&rdquo;, &ldquo;7600&rdquo;,
-            or &ldquo;RRSM&rdquo;.
+            Try switching to <strong>All Units</strong> or searching &ldquo;FL200&rdquo;,
+            &ldquo;RCF&rdquo;, &ldquo;RRSM&rdquo;, or &ldquo;ACAS&rdquo;.
           </p>
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            className="mt-4 px-4 py-2 rounded-xl border text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
-          >
-            Clear Search
-          </button>
+          <div className="mt-4 flex justify-center gap-2">
+            {unitFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setUnitFilter('ALL')}
+                className="px-4 py-2 rounded-xl border text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
+              >
+                Show All Units
+              </button>
+            )}
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="px-4 py-2 rounded-xl border text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
+              >
+                Clear Search
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
-          {displayedEntries.map(({ mod, card }) => (
-            <article
-              key={`${mod.id}-${card.id}`}
-              className="print-avoid-break rounded-2xl border p-5 sm:p-6 bg-white border-slate-200/90 shadow-sm dark:bg-[#1b1f26] dark:border-zinc-800/90 space-y-3.5"
-            >
-              {trimmedQuery && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-zinc-800/80 no-print">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
-                    {mod.partLabel}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectModule(mod.id);
-                      setSearchQuery('');
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-600 dark:text-sky-300 dark:hover:text-sky-200 cursor-pointer"
-                  >
-                    <span>Open {mod.id}</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
+          {displayedEntries.map(({ mod, card }) => {
+            const units = Array.isArray(card.units) && card.units.length > 0 ? card.units : ALL_UNITS;
+            const isAllUnits = units.length === 3;
 
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">
-                  {card.title}
-                </h4>
-                <span className="inline-flex items-center self-start shrink-0 text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-500/12 dark:text-sky-300 dark:border-sky-500/25">
-                  {card.reference}
-                </span>
-              </div>
+            return (
+              <article
+                id={`brief-${card.id}`}
+                key={`${mod.id}-${card.id}`}
+                className="scroll-mt-24 print-avoid-break rounded-2xl border p-5 sm:p-6 bg-white border-slate-200/90 shadow-sm dark:bg-[#1b1f26] dark:border-zinc-800/90 space-y-3.5"
+              >
+                {trimmedQuery && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-zinc-800/80 no-print">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
+                      {mod.partLabel}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectModule(mod.id);
+                        setSearchQuery('');
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-600 dark:text-sky-300 dark:hover:text-sky-200 cursor-pointer"
+                    >
+                      <span>Open {mod.id}</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
 
-              {card.summary && (
-                <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-zinc-300">
-                  {card.summary}
-                </p>
-              )}
-
-              {card.table && (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-zinc-800">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 dark:bg-[#222730] dark:border-zinc-800">
-                        {card.table.headers.map((header) => (
-                          <th
-                            key={header}
-                            className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap"
-                          >
-                            {header}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                      {card.table.rows.map((row, rIdx) => (
-                        <tr
-                          key={rIdx}
-                          className="hover:bg-sky-50/40 dark:hover:bg-zinc-800/40 transition-colors"
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                  <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">
+                    {card.title}
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-1.5 self-start shrink-0">
+                    {isAllUnits ? (
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border bg-slate-50 text-slate-600 border-slate-200 dark:bg-[#242933] dark:text-zinc-300 dark:border-zinc-700">
+                        ALL UNITS
+                      </span>
+                    ) : (
+                      units.map((u) => (
+                        <span
+                          key={u}
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${unitBadgeTone(u)}`}
                         >
-                          {row.map((cell, cIdx) => (
-                            <td
-                              key={cIdx}
-                              className={`px-3.5 py-2.5 align-top leading-snug ${
-                                cIdx === 0
-                                  ? 'font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap'
-                                  : 'text-slate-600 dark:text-zinc-300'
-                              }`}
+                          {u}
+                        </span>
+                      ))
+                    )}
+                    <span className="inline-flex items-center text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-500/12 dark:text-sky-300 dark:border-sky-500/25">
+                      {card.reference}
+                    </span>
+                  </div>
+                </div>
+
+                {card.summary && (
+                  <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-zinc-300">
+                    {card.summary}
+                  </p>
+                )}
+
+                {card.table && (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-zinc-800">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 dark:bg-[#222730] dark:border-zinc-800">
+                          {card.table.headers.map((header) => (
+                            <th
+                              key={header}
+                              className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap"
                             >
-                              {cell}
-                            </td>
+                              {header}
+                            </th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                        {card.table.rows.map((row, rIdx) => (
+                          <tr
+                            key={rIdx}
+                            className="hover:bg-sky-50/40 dark:hover:bg-zinc-800/40 transition-colors"
+                          >
+                            {row.map((cell, cIdx) => (
+                              <td
+                                key={cIdx}
+                                className={`px-3.5 py-2.5 align-top leading-snug ${
+                                  cIdx === 0
+                                    ? 'font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap'
+                                    : 'text-slate-600 dark:text-zinc-300'
+                                }`}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
-              {card.lightSignals && (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-zinc-800">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 dark:bg-[#222730] dark:border-zinc-800">
-                        <th className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
-                          Signal
-                        </th>
-                        <th className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200">
-                          Aircraft in Flight (Fig. 6-2)
-                        </th>
-                        <th className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200">
-                          Aircraft on Ground (Fig. 6-3)
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                      {card.lightSignals.map((sig) => (
-                        <tr
-                          key={sig.label}
-                          className="hover:bg-sky-50/40 dark:hover:bg-zinc-800/40 transition-colors"
-                        >
-                          <td className="px-3.5 py-3 font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
-                            <div className="flex items-center gap-2.5">
-                              <LightSignalDot color={sig.color} pattern={sig.pattern} />
-                              <span>{sig.label}</span>
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-3 text-slate-700 dark:text-zinc-300 leading-snug">
-                            {sig.inFlight}
-                          </td>
-                          <td className="px-3.5 py-3 text-slate-700 dark:text-zinc-300 leading-snug">
-                            {sig.onGround}
-                          </td>
+                {card.lightSignals && (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-zinc-800">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 dark:bg-[#222730] dark:border-zinc-800">
+                          <th className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                            Signal
+                          </th>
+                          <th className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200">
+                            Aircraft in Flight (Fig. 6-2)
+                          </th>
+                          <th className="px-3.5 py-2.5 font-bold text-slate-700 dark:text-zinc-200">
+                            Aircraft on Ground (Fig. 6-3)
+                          </th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+                        {card.lightSignals.map((sig) => (
+                          <tr
+                            key={sig.label}
+                            className="hover:bg-sky-50/40 dark:hover:bg-zinc-800/40 transition-colors"
+                          >
+                            <td className="px-3.5 py-3 font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
+                              <div className="flex items-center gap-2.5">
+                                <LightSignalDot color={sig.color} pattern={sig.pattern} />
+                                <span>{sig.label}</span>
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-3 text-slate-700 dark:text-zinc-300 leading-snug">
+                              {sig.inFlight}
+                            </td>
+                            <td className="px-3.5 py-3 text-slate-700 dark:text-zinc-300 leading-snug">
+                              {sig.onGround}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
-              {card.bullets && card.bullets.length > 0 && (
-                <ul className="space-y-1.5 pl-4 list-disc text-xs sm:text-sm text-slate-700 dark:text-zinc-300 marker:text-sky-500">
-                  {card.bullets.map((item, idx) => (
-                    <li key={idx} className="leading-relaxed">
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </article>
-          ))}
+                {card.bullets && card.bullets.length > 0 && (
+                  <ul className="space-y-1.5 pl-4 list-disc text-xs sm:text-sm text-slate-700 dark:text-zinc-300 marker:text-sky-500">
+                    {card.bullets.map((item, idx) => (
+                      <li key={idx} className="leading-relaxed">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>
