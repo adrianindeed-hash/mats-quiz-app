@@ -16,6 +16,8 @@ import {
   BookOpen,
   Shuffle,
   Lock,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   MATS_METADATA,
@@ -162,6 +164,8 @@ export default function ConfigScreen({
   onUpdateParticipant,
   examError,
   onStartExam,
+  examCueEnabled = false,
+  onToggleExamCue,
   enabledModules,
   moduleWeights,
   selectedDifficulty,
@@ -455,6 +459,33 @@ export default function ConfigScreen({
             </div>
           </div>
 
+          {/* Optional <=3s Audio / Haptic Cue Toggle (Default OFF) */}
+          {onToggleExamCue && (
+            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer select-none transition-colors bg-slate-50/80 border-slate-200 hover:border-sky-300 dark:bg-[#21262f] dark:border-zinc-800 dark:hover:border-sky-500/40">
+              <span className="flex items-center gap-3 text-xs">
+                {examCueEnabled ? (
+                  <Volume2 className="w-4 h-4 text-sky-500 shrink-0" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-slate-400 dark:text-zinc-500 shrink-0" />
+                )}
+                <span>
+                  <span className="block font-bold text-slate-800 dark:text-zinc-100">
+                    Audio / Haptic Cue (≤3s remaining)
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
+                    Subtle beep &amp; vibration on the last 3 seconds • Off by default
+                  </span>
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={examCueEnabled}
+                onChange={onToggleExamCue}
+                className="w-4 h-4 accent-sky-600 cursor-pointer shrink-0"
+              />
+            </label>
+          )}
+
           {examError && (
             <div
               role="alert"
@@ -491,10 +522,10 @@ export default function ConfigScreen({
       {/* PRACTICE MODE PANEL */}
       {homeMode === 'practice' && (
         <div className="rounded-2xl border p-5 sm:p-7 transition-all bg-white border-slate-200/90 shadow-lg shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20">
-          {/* Header Bar + Presets */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 mb-5 border-b border-slate-200/70 dark:border-zinc-800">
+          {/* Header Bar + Stacked Presets */}
+          <div className="space-y-3 pb-4 mb-5 border-b border-slate-200/70 dark:border-zinc-800">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/12 dark:text-sky-300">
+              <div className="p-2 rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/12 dark:text-sky-300 shrink-0">
                 <Percent className="w-5 h-5" />
               </div>
               <div>
@@ -507,9 +538,9 @@ export default function ConfigScreen({
               </div>
             </div>
 
-            <div className="flex flex-col sm:items-end gap-2">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 pt-3 border-t border-slate-100 dark:border-zinc-800/70">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-0.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-0.5 whitespace-nowrap">
                   Scope:
                 </span>
                 {DOCUMENT_PRESETS.map((preset) => (
@@ -517,7 +548,7 @@ export default function ConfigScreen({
                     key={preset.id}
                     type="button"
                     onClick={() => onApplyPreset(preset)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40 dark:hover:text-sky-300 cursor-pointer"
+                    className="whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40 dark:hover:text-sky-300 cursor-pointer"
                   >
                     {preset.label}
                   </button>
@@ -525,13 +556,13 @@ export default function ConfigScreen({
                 <button
                   type="button"
                   onClick={onDistributeEqually}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-sky-50/80 border-sky-200/80 text-sky-700 hover:bg-sky-100/70 dark:bg-sky-500/10 dark:border-sky-500/25 dark:text-sky-300 dark:hover:bg-sky-500/20 cursor-pointer"
+                  className="whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-sky-50/80 border-sky-200/80 text-sky-700 hover:bg-sky-100/70 dark:bg-sky-500/10 dark:border-sky-500/25 dark:text-sky-300 dark:hover:bg-sky-500/20 cursor-pointer"
                 >
                   Equal Split
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-0.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-0.5 whitespace-nowrap">
                   ATC Unit:
                 </span>
                 {UNIT_PRESETS.map((preset) => (
@@ -539,7 +570,7 @@ export default function ConfigScreen({
                     key={preset.id}
                     type="button"
                     onClick={() => onApplyPreset(preset)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-indigo-50/80 border-indigo-200/90 text-indigo-700 hover:bg-indigo-100/80 dark:bg-indigo-500/12 dark:border-indigo-500/35 dark:text-indigo-300 dark:hover:bg-indigo-500/20 cursor-pointer"
+                    className="whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-indigo-50/80 border-indigo-200/90 text-indigo-700 hover:bg-indigo-100/80 dark:bg-indigo-500/12 dark:border-indigo-500/35 dark:text-indigo-300 dark:hover:bg-indigo-500/20 cursor-pointer"
                   >
                     {preset.label}
                   </button>

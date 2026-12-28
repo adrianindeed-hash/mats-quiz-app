@@ -11,7 +11,7 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 - **Layar Siap-Siap (`3-2-1` Countdown):** Sebelum timer 15 detik Soal #1 berjalan, tampil hitung mundur 3 detik dengan tombol **`Mulai Sekarang`** (`Enter` / `Space`) sehingga peserta tidak kehilangan detik awal.
 - **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 5`, `Part 2: 6`, `Vol. I: 6`, `Vol. II: 9`, `Vol. III: 8`, `Vol. IV: 8`, `Vol. V: 8`) **dan** proporsi tingkat kesulitan (`Easy: 15`, `Medium: 23`, `Hard: 12`).
 - **Anti-Repeat Memory:** Menyimpan riwayat ID soal ujian yang sudah selesai di `localStorage` (kapasitas 250 soal) sehingga percobaan berulang selalu memprioritaskan soal yang belum pernah muncul.
-- **Timer 15 Detik per Soal:** Progress bar berubah warna (`sky → amber ≤5s → rose ≤3s`) dan otomatis lanjut saat waktu habis (`Timed Out`).
+- **Timer 15 Detik per Soal:** Progress bar berubah warna (`sky → amber ≤5s → rose ≤3s`) dengan opsi **Audio / Haptic Cue** halus *(default OFF, dapat di-mute kapan saja tanpa mereset timer)* dan otomatis lanjut saat waktu habis (`Timed Out`).
 - **Blind Scoring & Proteksi Ujian:** Tidak ada tombol unduh kunci jawaban di header peserta; klik jawaban langsung mengunci secara netral; seleksi teks, copy, dan context-menu dinonaktifkan; peringatan `beforeunload` mencegah refresh tak sengaja; perpindahan tab/aplikasi dicatat secara senyap setelah hitung mundur selesai.
 - **Hasil, Learning Loop & Cetak PDF:** Skor, status lulus (≥75%), timeout, rata-rata waktu jawab, **akurasi per tingkat kesulitan (`Easy / Medium / Hard`)**, sorotan **Part/Volume dengan kesalahan terbanyak** lengkap dengan tombol 1-klik **`Review [Modul] in MATS Brief`**, pintasan `Brief →` di setiap kartu modul yang salah, review referensi klausul MATS, serta tombol **Print / PDF**.
 - **Silent Cloud Auto-Save:** Hasil dikirim diam-diam ke **Vercel Private Blob** via `fetch(..., { keepalive: true })` dengan antrean retry offline (`localStorage`) dan `clientSubmissionId` idempoten (tanpa notifikasi UI kepada peserta).
@@ -39,7 +39,7 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
   - Kolom **`Attempt #`** & **`Tab Switch`** di tabel peserta, modal detail jawaban lengkap dengan pembahasan, **Hapus Batch (checkbox)**, **Print / PDF**, **Export CSV**, dan **Export JSON**.
 
 ### 5. PWA, Keamanan & Dark Mode
-- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-5`) mem-bypass seluruh request `/api/*`.
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-6`) mem-bypass seluruh request `/api/*` dan menampilkan toast **"Versi baru ATS SWORD tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
 - Header CSP ketat & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
 - Code-splitting Vite 8 / Rolldown untuk `vendor-react`, `question-bank`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan (<500 kB per chunk).
 - Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman.

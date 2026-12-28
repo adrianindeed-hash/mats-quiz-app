@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Timer, User, ClipboardCheck } from 'lucide-react';
+import { Timer, User, ClipboardCheck, Volume2, VolumeX } from 'lucide-react';
 import { getDifficultyBadgeClass } from '../utils/quiz.js';
+import { triggerUrgentCue } from '../utils/examCue.js';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const ADVANCE_DELAY_MS = 220;
@@ -12,6 +13,8 @@ function ExamQuestionCard({
   secondsPerQuestion,
   participant,
   onRecordAnswer,
+  examCueEnabled = false,
+  onToggleExamCue,
 }) {
   const limitMs = secondsPerQuestion * 1000;
   const [remainingMs, setRemainingMs] = useState(limitMs);
@@ -21,10 +24,16 @@ function ExamQuestionCard({
   const lockedRef = useRef(false);
   const onRecordRef = useRef(onRecordAnswer);
   const advanceTimerRef = useRef(null);
+  const examCueEnabledRef = useRef(examCueEnabled);
+  const lastCueSecondRef = useRef(null);
 
   useEffect(() => {
     onRecordRef.current = onRecordAnswer;
   }, [onRecordAnswer]);
+
+  useEffect(() => {
+    examCueEnabledRef.current = examCueEnabled;
+  }, [examCueEnabled]);
 
   const commitAnswer = useCallback(
     (optIdx, timedOut) => {
@@ -70,6 +79,7 @@ function ExamQuestionCard({
   useEffect(() => {
     startedAtRef.current = performance.now();
     lockedRef.current = false;
+    lastCueSecondRef.current = null;
 
     const interval = setInterval(() => {
       if (lockedRef.current) {
@@ -79,6 +89,15 @@ function ExamQuestionCard({
       const elapsed = performance.now() - startedAtRef.current;
       const next = Math.max(0, limitMs - elapsed);
       setRemainingMs(next);
+
+      if (examCueEnabledRef.current && next > 0 && next <= 3000) {
+        const secBucket = Math.ceil(next / 1000);
+        if (secBucket !== lastCueSecondRef.current) {
+          lastCueSecondRef.current = secBucket;
+          triggerUrgentCue(secBucket);
+        }
+      }
+
       if (next <= 0) {
         clearInterval(interval);
         commitAnswer(null, true);
@@ -158,6 +177,27 @@ function ExamQuestionCard({
               <span className="max-w-[140px] truncate">{participant.name}</span>
               <span className="text-sky-600 dark:text-sky-400">• {participant.unit}</span>
             </span>
+
+            {onToggleExamCue && (
+              <button
+                type="button"
+                onClick={onToggleExamCue}
+                aria-pressed={examCueEnabled}
+                aria-label="Toggle ≤3s audio and haptic cue"
+                title={examCueEnabled ? 'Mute ≤3s cue' : 'Enable ≤3s audio/haptic cue'}
+                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                  examCueEnabled
+                    ? 'bg-sky-50 border-sky-200 text-sky-600 hover:bg-sky-100 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300'
+                    : 'bg-slate-50 border-slate-200 text-slate-400 hover:text-slate-600 dark:bg-[#242933] dark:border-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300'
+                }`}
+              >
+                {examCueEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
 
             <span
               className={`inline-flex items-center gap-1.5 text-xs font-mono font-bold px-2.5 py-1 rounded-lg border tabular-nums ${timerBadgeClass}`}
@@ -257,6 +297,8 @@ function ExamSessionRunner({
   onRecordAnswer,
   onTabSwitch,
   onExamReady,
+  examCueEnabled = false,
+  onToggleExamCue,
 }) {
   const [countdown, setCountdown] = useState(3);
   const [isReady, setIsReady] = useState(false);
@@ -410,6 +452,8 @@ function ExamSessionRunner({
       secondsPerQuestion={secondsPerQuestion}
       participant={participant}
       onRecordAnswer={onRecordAnswer}
+      examCueEnabled={examCueEnabled}
+      onToggleExamCue={onToggleExamCue}
     />
   );
 }

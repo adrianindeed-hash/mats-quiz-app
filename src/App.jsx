@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
+import { RefreshCw, X } from 'lucide-react';
 import {
   MATS_MODULES,
   DEFAULT_ENABLED_MODULES,
@@ -25,6 +26,11 @@ import {
   flushPendingSubmissions,
   submitExamSilently,
 } from './utils/examSync.js';
+import {
+  loadExamCuePreference,
+  saveExamCuePreference,
+  unlockExamCueAudio,
+} from './utils/examCue.js';
 import { useTheme } from './hooks/useTheme.js';
 import { usePwaInstall } from './hooks/usePwaInstall.js';
 import Header from './components/Header.jsx';
@@ -185,13 +191,22 @@ function appendLocalExamBackup(payload) {
 
 export default function App() {
   const { darkMode, toggleTheme } = useTheme();
-  const { isInstalled, isOfflineReady, showInstallModal, handleInstallClick, closeInstallModal } =
-    usePwaInstall();
+  const {
+    isInstalled,
+    isOfflineReady,
+    showInstallModal,
+    handleInstallClick,
+    closeInstallModal,
+    updateAvailable,
+    applyUpdate,
+    dismissUpdate,
+  } = usePwaInstall();
 
   const [homeMode, setHomeMode] = useState('exam'); // 'exam' | 'practice' | 'brief'
   const [briefModuleId, setBriefModuleId] = useState('Part 1');
   const [participant, setParticipant] = useState(loadSavedParticipant);
   const [mistakeIds, setMistakeIds] = useState(loadMistakeIds);
+  const [examCueEnabled, setExamCueEnabled] = useState(loadExamCuePreference);
   const [examError, setExamError] = useState('');
 
   const [config, setConfig] = useState(loadSavedConfig);
@@ -321,6 +336,9 @@ export default function App() {
     }
 
     setExamError('');
+    if (examCueEnabled) {
+      unlockExamCueAudio();
+    }
     const selected = buildStratifiedExamQuestions(
       QUESTION_BANK,
       EXAM_STRATIFIED_QUOTAS,
@@ -331,7 +349,16 @@ export default function App() {
       }
     );
     launchPreparedSession(selected, 'exam');
-  }, [participant.name, participant.unit, launchPreparedSession]);
+  }, [participant.name, participant.unit, examCueEnabled, launchPreparedSession]);
+
+  const handleToggleExamCue = useCallback(() => {
+    setExamCueEnabled((prev) => {
+      const next = !prev;
+      saveExamCuePreference(next);
+      if (next) unlockExamCueAudio();
+      return next;
+    });
+  }, []);
 
   const handleStartQuiz = useCallback(() => {
     if (allocationPreview.activeModules.length === 0) {
@@ -631,6 +658,8 @@ export default function App() {
             }}
             examError={examError}
             onStartExam={handleStartExam}
+            examCueEnabled={examCueEnabled}
+            onToggleExamCue={handleToggleExamCue}
             enabledModules={config.enabledModules}
             moduleWeights={config.moduleWeights}
             selectedDifficulty={config.selectedDifficulty}
@@ -729,6 +758,8 @@ export default function App() {
             onRecordAnswer={handleRecordExamAnswer}
             onTabSwitch={handleTabSwitch}
             onExamReady={handleExamReady}
+            examCueEnabled={examCueEnabled}
+            onToggleExamCue={handleToggleExamCue}
           />
         )}
 
@@ -759,6 +790,32 @@ export default function App() {
           </Suspense>
         )}
       </main>
+
+      {updateAvailable && screen !== 'exam' && screen !== 'quiz' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-40 max-w-sm print:hidden flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-xl bg-white border-sky-200 text-slate-800 dark:bg-[#1b1f26] dark:border-sky-500/40 dark:text-zinc-100"
+        >
+          <RefreshCw className="w-4 h-4 text-sky-500 shrink-0" />
+          <span className="text-xs font-semibold">Versi baru ATS SWORD tersedia</span>
+          <button
+            type="button"
+            onClick={applyUpdate}
+            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0 cursor-pointer"
+          >
+            Muat Ulang
+          </button>
+          <button
+            type="button"
+            onClick={dismissUpdate}
+            aria-label="Tutup notifikasi update"
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-zinc-200 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

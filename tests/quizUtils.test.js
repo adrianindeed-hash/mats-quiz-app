@@ -26,6 +26,12 @@ import {
   rebalanceWeightsOnToggle,
   shuffleArray,
 } from '../src/utils/quiz.js';
+import {
+  loadExamCuePreference,
+  saveExamCuePreference,
+  triggerUrgentCue,
+  unlockExamCueAudio,
+} from '../src/utils/examCue.js';
 
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 
@@ -564,6 +570,19 @@ describe('Quiz utility functions', () => {
         );
         expect(sum, `Preset ${preset.id} must sum to 100%`).toBe(100);
       }
+    });
+  });
+
+  describe('examCue utility', () => {
+    it('defaults exam cue preference to false when unset', () => {
+      expect(loadExamCuePreference()).toBe(false);
+    });
+
+    it('never throws when calling save, unlock, or triggerUrgentCue without Web Audio/vibrate', () => {
+      expect(() => saveExamCuePreference(true)).not.toThrow();
+      expect(() => unlockExamCueAudio()).not.toThrow();
+      expect(() => triggerUrgentCue(3)).not.toThrow();
+      expect(() => triggerUrgentCue(1)).not.toThrow();
     });
   });
 });
