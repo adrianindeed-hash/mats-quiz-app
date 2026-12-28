@@ -21,10 +21,18 @@ import {
   Printer,
   Calendar,
   BookOpen,
+  Database,
+  MapPin,
 } from 'lucide-react';
-import { MATS_MODULES, ATS_UNITS } from '../data/modules.js';
+import { MATS_MODULES, MATS_METADATA, ATS_UNITS } from '../data/modules.js';
 import { QUESTION_BANK } from '../data/index.js';
-import { exportExamResultsCsv, exportExamResultsJson, formatSeconds } from '../utils/quiz.js';
+import {
+  exportExamResultsCsv,
+  exportExamResultsJson,
+  exportItemAnalysisCsv,
+  exportQuestionBankJson,
+  formatSeconds,
+} from '../utils/quiz.js';
 
 const ADMIN_TOKEN_KEY = 'ats-sword:admin-token:v1';
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
@@ -371,6 +379,8 @@ export default function AdminDashboard({ onBack }) {
       ACC: { count: 0, scoreSum: 0, passed: 0, timeSum: 0 },
     };
 
+    const branchMap = new Map();
+
     const modMap = new Map(
       MODULE_IDS.map((id) => [id, { id, total: 0, wrong: 0, correct: 0 }])
     );
@@ -391,6 +401,23 @@ export default function AdminDashboard({ onBack }) {
         unitAcc[r.unit].timeSum += ms;
       }
 
+      const rawBranch = (r.branch || '').trim();
+      const branchKey = rawBranch ? rawBranch.toLowerCase() : '__empty__';
+      const bEntry = branchMap.get(branchKey) || {
+        key: branchKey,
+        label: rawBranch || 'Tanpa Cabang',
+        isSpecified: Boolean(rawBranch),
+        count: 0,
+        scoreSum: 0,
+        passed: 0,
+        timeSum: 0,
+      };
+      bEntry.count += 1;
+      bEntry.scoreSum += pct;
+      if (r.passed) bEntry.passed += 1;
+      bEntry.timeSum += ms;
+      branchMap.set(branchKey, bEntry);
+
       for (const m of r.moduleBreakdown || []) {
         const entry = modMap.get(m.id) || { id: m.id, total: 0, wrong: 0, correct: 0 };
         entry.total += Number(m.total) || 0;
@@ -410,6 +437,18 @@ export default function AdminDashboard({ onBack }) {
       }
     }
 
+    const byBranch = Array.from(branchMap.values())
+      .map((b) => ({
+        key: b.key,
+        label: b.label,
+        isSpecified: b.isSpecified,
+        count: b.count,
+        avgScorePct: b.count > 0 ? Math.round(b.scoreSum / b.count) : 0,
+        passRatePct: b.count > 0 ? Math.round((b.passed / b.count) * 100) : 0,
+        avgResponseTimeMs: b.count > 0 ? Math.round(b.timeSum / b.count) : 0,
+      }))
+      .sort((a, b) => b.count - a.count || b.avgScorePct - a.avgScorePct);
+
     const moduleErrors = Array.from(modMap.values())
       .map((m) => ({
         ...m,
@@ -419,7 +458,7 @@ export default function AdminDashboard({ onBack }) {
 
     const maxWrong = moduleErrors.reduce((max, m) => Math.max(max, m.wrong), 0);
 
-    const topMissedQuestions = Array.from(qErrorMap.values())
+    const allMissedQuestions = Array.from(qErrorMap.values())
       .filter((q) => q.wrong > 0)
       .map((q) => {
         const meta = QUESTION_BY_ID.get(q.id);
@@ -428,11 +467,14 @@ export default function AdminDashboard({ onBack }) {
           errorRatePct: q.attempts > 0 ? Math.round((q.wrong / q.attempts) * 100) : 0,
           module: meta?.module || '-',
           reference: meta?.reference || '-',
+          difficulty: meta?.difficulty || '-',
           question: meta?.question || '(Soal tidak ditemukan di bank lokal)',
+          correctAnswer: meta?.options?.find((o) => o.isCorrect)?.text || '',
         };
       })
-      .sort((a, b) => b.wrong - a.wrong || b.errorRatePct - a.errorRatePct)
-      .slice(0, 10);
+      .sort((a, b) => b.wrong - a.wrong || b.errorRatePct - a.errorRatePct);
+
+    const topMissedQuestions = allMissedQuestions.slice(0, 10);
 
     return {
       total,
@@ -449,8 +491,10 @@ export default function AdminDashboard({ onBack }) {
           avgResponseTimeMs: a.count > 0 ? Math.round(a.timeSum / a.count) : 0,
         };
       }),
+      byBranch,
       moduleErrors,
       maxWrong,
+      allMissedQuestions,
       topMissedQuestions,
     };
   }, [filteredRecords]);
@@ -583,6 +627,15 @@ export default function AdminDashboard({ onBack }) {
           >
             <FileJson className="w-3.5 h-3.5" />
             <span>JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => exportQuestionBankJson(QUESTION_BANK, MATS_METADATA)}
+            title="Export Full MATS Question Bank JSON (Admin Only)"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold bg-white border-sky-200 text-sky-700 hover:bg-sky-50 dark:bg-[#1e222a] dark:border-sky-500/35 dark:text-sky-300 dark:hover:bg-sky-500/15 cursor-pointer"
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span>Bank Soal ({QUESTION_BANK.length})</span>
           </button>
           <button
             type="button"
@@ -796,16 +849,81 @@ export default function AdminDashboard({ onBack }) {
         </div>
       </div>
 
+      {/* Branch / Location Summary */}
+      {stats.byBranch.length > 0 && (
+        <div className="print-avoid-break p-5 rounded-2xl border bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-sky-500" />
+              <span>Ringkasan per Cabang / Lokasi</span>
+            </h2>
+            <span className="text-[11px] text-slate-500 dark:text-zinc-400 print:hidden">
+              Klik cabang untuk filter peserta
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+            {stats.byBranch.map((b) => {
+              const isFiltered =
+                b.isSpecified && searchQuery.trim().toLowerCase() === b.label.toLowerCase();
+              return (
+                <button
+                  key={b.key}
+                  type="button"
+                  disabled={!b.isSpecified}
+                  onClick={() => {
+                    if (!b.isSpecified) return;
+                    setSearchQuery((prev) =>
+                      prev.trim().toLowerCase() === b.label.toLowerCase() ? '' : b.label
+                    );
+                  }}
+                  className={`p-3 rounded-xl border text-left transition-colors ${
+                    isFiltered
+                      ? 'bg-sky-50 border-sky-400 dark:bg-sky-500/15 dark:border-sky-400/60'
+                      : b.isSpecified
+                      ? 'bg-slate-50/80 border-slate-200/80 hover:border-sky-300 dark:bg-[#21262f] dark:border-zinc-800 dark:hover:border-sky-500/40 cursor-pointer'
+                      : 'bg-slate-50/60 border-slate-200/60 opacity-80 dark:bg-[#1a1e25] dark:border-zinc-800/70 cursor-default'
+                  }`}
+                >
+                  <div className="text-xs font-bold text-slate-800 dark:text-zinc-100 truncate">
+                    {b.label}
+                  </div>
+                  <div className="text-lg font-extrabold mt-1 text-sky-700 dark:text-sky-300">
+                    {b.avgScorePct}%
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 space-y-0.5 mt-0.5">
+                    <div>{b.count} peserta</div>
+                    <div>Pass: {b.passRatePct}%</div>
+                    <div className="font-mono">Avg: {formatSeconds(b.avgResponseTimeMs)}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Top 10 Most-Missed Specific Questions (Item Analysis) */}
       <div className="print-avoid-break p-5 rounded-2xl border bg-white border-slate-200/90 dark:bg-[#1b1f26] dark:border-zinc-800 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-rose-500" />
-            <span>Top 10 Soal &amp; Klausul MATS Paling Sering Salah</span>
-          </h2>
-          <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-            Bahan refresher briefing / safety meeting
-          </span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-rose-500" />
+              <span>Top 10 Soal &amp; Klausul MATS Paling Sering Salah</span>
+            </h2>
+            <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Bahan refresher briefing / safety meeting ({stats.allMissedQuestions.length} soal
+              tercatat salah)
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={stats.allMissedQuestions.length === 0}
+            onClick={() => exportItemAnalysisCsv(stats.allMissedQuestions)}
+            className="print:hidden self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Item Analysis CSV</span>
+          </button>
         </div>
 
         {stats.topMissedQuestions.length === 0 ? (

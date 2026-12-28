@@ -12,6 +12,7 @@ import {
   User,
   Home,
   Printer,
+  BookOpen,
 } from 'lucide-react';
 import { MATS_MODULES, MATS_METADATA, EXAM_CONFIG } from '../data/modules.js';
 import {
@@ -32,6 +33,7 @@ export default function ResultsScreen({
   onRetakeSameMix,
   onRetakeMissed,
   onChangeConfig,
+  onOpenModuleBrief,
 }) {
   const [reviewFilter, setReviewFilter] = useState('all');
 
@@ -152,23 +154,78 @@ export default function ResultsScreen({
           </div>
         </div>
 
+        {/* Difficulty Breakdown (Easy / Medium / Hard) */}
+        {analytics.difficultyBreakdown.length > 0 && (
+          <div className="max-w-2xl mx-auto mb-6">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-2">
+              Accuracy by Difficulty Level
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {analytics.difficultyBreakdown.map((d) => (
+                <div
+                  key={d.level}
+                  className="p-3 rounded-xl border bg-slate-50/80 border-slate-200/80 dark:bg-[#21262f]/90 dark:border-zinc-800 flex items-center justify-between gap-2 text-left"
+                >
+                  <div>
+                    <span
+                      className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${getDifficultyBadgeClass(
+                        d.level
+                      )}`}
+                    >
+                      {d.level}
+                    </span>
+                    <div className="text-sm font-extrabold mt-1 text-slate-900 dark:text-zinc-100">
+                      {d.correct} / {d.total}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-extrabold text-sky-700 dark:text-sky-300">
+                      {d.accuracyPct}%
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
+                      Avg {formatSeconds(d.avgTimeMs)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Most Missed Part / Volume Callout */}
         {analytics.weakestModules.length > 0 ? (
           <div className="max-w-2xl mx-auto mb-7 p-4 rounded-2xl border text-left flex items-start gap-3 bg-rose-50/80 border-rose-200 text-rose-900 dark:bg-rose-950/30 dark:border-rose-500/35 dark:text-rose-200">
             <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
-            <div className="text-xs sm:text-sm">
-              <div className="font-bold">
-                Most Missed {analytics.weakestModules.length > 1 ? 'Parts / Volumes' : 'Part / Volume'}:{' '}
-                {analytics.weakestModules.map((m) => m.shortLabel).join(', ')}
+            <div className="text-xs sm:text-sm space-y-2 flex-1 min-w-0">
+              <div>
+                <div className="font-bold">
+                  Most Missed {analytics.weakestModules.length > 1 ? 'Parts / Volumes' : 'Part / Volume'}:{' '}
+                  {analytics.weakestModules.map((m) => m.shortLabel).join(', ')}
+                </div>
+                <p className="mt-0.5 opacity-90">
+                  {analytics.weakestModules.map((m) => (
+                    <span key={m.id} className="mr-3 inline-block">
+                      <strong>{m.shortLabel}</strong>: {m.wrong} wrong of {m.total} ({m.errorRatePct}% error)
+                    </span>
+                  ))}
+                  — fokuskan review pada modul ini terlebih dahulu.
+                </p>
               </div>
-              <p className="mt-0.5 opacity-90">
-                {analytics.weakestModules.map((m) => (
-                  <span key={m.id} className="mr-3 inline-block">
-                    <strong>{m.shortLabel}</strong>: {m.wrong} wrong of {m.total} ({m.errorRatePct}% error)
-                  </span>
-                ))}
-                — fokuskan review pada modul ini terlebih dahulu.
-              </p>
+              {onOpenModuleBrief && (
+                <div className="print:hidden flex flex-wrap gap-2">
+                  {analytics.weakestModules.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onOpenModuleBrief(m.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/90 hover:bg-white border border-rose-300 text-rose-700 text-xs font-bold shadow-xs transition-colors dark:bg-[#23191d] dark:border-rose-500/45 dark:text-rose-200 dark:hover:bg-[#2c1f24] cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Review {m.shortLabel} in MATS Brief</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -221,6 +278,16 @@ export default function ResultsScreen({
                   <span>Acc {m.accuracyPct}%</span>
                   <span className="font-mono">Avg {formatSeconds(m.avgTimeMs)}</span>
                 </div>
+                {m.wrong > 0 && onOpenModuleBrief && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenModuleBrief(m.id)}
+                    className="print:hidden mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 hover:text-amber-600 dark:text-amber-300 dark:hover:text-amber-200 cursor-pointer"
+                  >
+                    <BookOpen className="w-3 h-3" />
+                    <span>Brief →</span>
+                  </button>
+                )}
               </div>
             );
           })}

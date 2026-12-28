@@ -364,6 +364,10 @@ export function computeExamAnalytics(answerHistory, modules = [], passingScorePc
   let answeredCount = 0;
 
   const moduleMap = new Map();
+  const diffOrder = ['Easy', 'Medium', 'Hard'];
+  const diffMap = new Map(
+    diffOrder.map((level) => [level, { level, total: 0, correct: 0, wrong: 0, timeMs: 0 }])
+  );
 
   for (const r of list) {
     const timeMs = Math.max(0, Number(r.timeSpentMs) || 0);
@@ -388,6 +392,14 @@ export function computeExamAnalytics(answerHistory, modules = [], passingScorePc
     else entry.wrong += 1;
     entry.timeMs += timeMs;
     moduleMap.set(r.module, entry);
+
+    if (r.difficulty && diffMap.has(r.difficulty)) {
+      const dEntry = diffMap.get(r.difficulty);
+      dEntry.total += 1;
+      if (r.isCorrect) dEntry.correct += 1;
+      else dEntry.wrong += 1;
+      dEntry.timeMs += timeMs;
+    }
   }
 
   const incorrectCount = totalQuestions - correctCount;
@@ -422,6 +434,18 @@ export function computeExamAnalytics(answerHistory, modules = [], passingScorePc
     };
   });
 
+  const difficultyBreakdown = diffOrder
+    .map((level) => diffMap.get(level))
+    .filter((d) => d.total > 0)
+    .map((d) => ({
+      level: d.level,
+      total: d.total,
+      correct: d.correct,
+      wrong: d.wrong,
+      accuracyPct: Math.round((d.correct / d.total) * 100),
+      avgTimeMs: Math.round(d.timeMs / d.total),
+    }));
+
   let maxWrong = 0;
   for (const m of moduleBreakdown) {
     if (m.wrong > maxWrong) maxWrong = m.wrong;
@@ -441,6 +465,7 @@ export function computeExamAnalytics(answerHistory, modules = [], passingScorePc
     avgTimeMs,
     avgAnsweredTimeMs,
     moduleBreakdown,
+    difficultyBreakdown,
     weakestModules,
   };
 }
@@ -713,3 +738,52 @@ export function exportExamResultsJson(records) {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+export function formatItemAnalysisCsv(items) {
+  const headers = [
+    'Rank',
+    'Question ID',
+    'Module',
+    'MATS Reference',
+    'Difficulty',
+    'Attempts',
+    'Wrong',
+    'Error Rate %',
+    'Question',
+    'Correct Answer',
+  ];
+  const rows = [headers.map((h) => escapeCsvCell(h)).join(',')];
+
+  (items || []).forEach((item, idx) => {
+    const row = [
+      escapeCsvCell(idx + 1),
+      escapeCsvCell(item.id || '', { neutralizeFormula: true }),
+      escapeCsvCell(item.module || '', { neutralizeFormula: true }),
+      escapeCsvCell(item.reference || '', { neutralizeFormula: true }),
+      escapeCsvCell(item.difficulty || '', { neutralizeFormula: true }),
+      escapeCsvCell(item.attempts ?? 0),
+      escapeCsvCell(item.wrong ?? 0),
+      escapeCsvCell(`${item.errorRatePct ?? 0}%`),
+      escapeCsvCell(item.question || '', { neutralizeFormula: true }),
+      escapeCsvCell(item.correctAnswer || '', { neutralizeFormula: true }),
+    ];
+    rows.push(row.join(','));
+  });
+
+  return `\uFEFF${rows.join('\r\n')}`;
+}
+
+export function exportItemAnalysisCsv(items) {
+  const csv = formatItemAnalysisCsv(items);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `MATS_Item_Analysis_${stamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+

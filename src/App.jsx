@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   MATS_MODULES,
-  MATS_METADATA,
   DEFAULT_ENABLED_MODULES,
   DEFAULT_MODULE_WEIGHTS,
   EXAM_CONFIG,
@@ -17,7 +16,6 @@ import {
   filterQuestionPool,
   computeAllocation,
   computeExamAnalytics,
-  exportQuestionBankJson,
   rebalanceWeightsOnChange,
   rebalanceWeightsOnToggle,
   ensureBalancedWeights,
@@ -42,9 +40,11 @@ const CONFIG_STORAGE_KEY = 'ats-sword:config:v1';
 const PARTICIPANT_STORAGE_KEY = 'ats-sword:participant:v1';
 const LOCAL_EXAM_HISTORY_KEY = 'ats-sword:local-exam-history:v1';
 const RECENT_EXAM_IDS_KEY = 'ats-sword:exam-recent-ids:v1';
+const MISTAKE_BANK_KEY = 'ats-sword:mistake-bank:v1';
 const RECENT_EXAM_IDS_CAP = Math.max(0, QUESTION_BANK.length - EXAM_CONFIG.totalQuestions);
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_UNIT_IDS = new Set(ATS_UNITS.map((u) => u.id));
+const VALID_QUESTION_IDS = new Set(QUESTION_BANK.map((q) => q.id));
 
 function isRekapHash() {
   return window.location.hash.toLowerCase() === '#rekap';
@@ -136,6 +136,41 @@ function appendRecentExamIds(newIds) {
   }
 }
 
+function loadMistakeIds() {
+  try {
+    const raw = window.localStorage.getItem(MISTAKE_BANK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set();
+    const valid = [];
+    for (const id of parsed) {
+      if (typeof id === 'string' && VALID_QUESTION_IDS.has(id) && !seen.has(id)) {
+        seen.add(id);
+        valid.push(id);
+      }
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+function applyMistakeUpdates(prevIds, outcomes) {
+  const next = new Set(Array.isArray(prevIds) ? prevIds : []);
+  for (const item of outcomes || []) {
+    if (!item || typeof item.questionId !== 'string' || !VALID_QUESTION_IDS.has(item.questionId)) {
+      continue;
+    }
+    if (item.isCorrect) {
+      next.delete(item.questionId);
+    } else {
+      next.add(item.questionId);
+    }
+  }
+  return Array.from(next);
+}
+
 function appendLocalExamBackup(payload) {
   try {
     const raw = window.localStorage.getItem(LOCAL_EXAM_HISTORY_KEY);
@@ -156,6 +191,7 @@ export default function App() {
   const [homeMode, setHomeMode] = useState('exam'); // 'exam' | 'practice' | 'brief'
   const [briefModuleId, setBriefModuleId] = useState('Part 1');
   const [participant, setParticipant] = useState(loadSavedParticipant);
+  const [mistakeIds, setMistakeIds] = useState(loadMistakeIds);
   const [examError, setExamError] = useState('');
 
   const [config, setConfig] = useState(loadSavedConfig);
@@ -198,6 +234,14 @@ export default function App() {
       // Ignore storage errors
     }
   }, [participant]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MISTAKE_BANK_KEY, JSON.stringify(mistakeIds));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [mistakeIds]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -331,6 +375,18 @@ export default function App() {
     }
   }, [answerHistory, launchPreparedSession]);
 
+  const handleStartMistakeDrill = useCallback(() => {
+    const idSet = new Set(mistakeIds);
+    const drillQuestions = QUESTION_BANK.filter((q) => idSet.has(q.id));
+    if (drillQuestions.length > 0) {
+      launchPreparedSession(drillQuestions, 'practice');
+    }
+  }, [mistakeIds, launchPreparedSession]);
+
+  const handleClearMistakeBank = useCallback(() => {
+    setMistakeIds([]);
+  }, []);
+
   const handleSelectPracticeAnswer = useCallback(
     (optIdx, timeSpentMs = 0) => {
       if (isAnswered) return;
@@ -344,6 +400,10 @@ export default function App() {
       if (chosen.isCorrect) {
         setScore((prev) => prev + 1);
       }
+
+      setMistakeIds((prev) =>
+        applyMistakeUpdates(prev, [{ questionId: currentQ.id, isCorrect: chosen.isCorrect }])
+      );
 
       setAnswerHistory((prev) => [
         ...prev,
@@ -377,6 +437,11 @@ export default function App() {
       setScreen('results');
     }
   }, [currentIndex, activeQuestions.length]);
+
+  const handleExamReady = useCallback(() => {
+    examStartedAtRef.current = performance.now();
+    tabSwitchCountRef.current = 0;
+  }, []);
 
   const handleTabSwitch = useCallback(() => {
     tabSwitchCountRef.current += 1;
@@ -419,6 +484,8 @@ export default function App() {
           answers: compactAnswersForUpload(nextHistory),
         };
 
+        // Update Personal Mistake Bank only after Q50 completion (never mid-exam)
+        setMistakeIds((prev) => applyMistakeUpdates(prev, nextHistory));
         appendRecentExamIds(nextHistory.map((item) => item.questionId));
         appendLocalExamBackup(payload);
         setFinalElapsedSeconds(elapsedSecs);
@@ -428,6 +495,15 @@ export default function App() {
     },
     [answerHistory, score, currentIndex, activeQuestions.length, participant]
   );
+
+  const handleOpenModuleBrief = useCallback((id) => {
+    setExamError('');
+    setConfigError('');
+    setBriefModuleId(id);
+    setHomeMode('brief');
+    setScreen('welcome');
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, []);
 
   const handleLogoClick = useCallback(() => {
     if (screen === 'quiz' || screen === 'exam') {
@@ -447,10 +523,6 @@ export default function App() {
     setScreen('welcome');
   }, []);
 
-  const handleExportJson = useCallback(() => {
-    exportQuestionBankJson(QUESTION_BANK, MATS_METADATA);
-  }, []);
-
   const isExamActive = screen === 'exam';
   const allowSecretTap = screen === 'welcome' || screen === 'results';
 
@@ -463,7 +535,6 @@ export default function App() {
         isInstalled={isInstalled}
         isOfflineReady={isOfflineReady}
         onInstallClick={handleInstallClick}
-        onExportJson={handleExportJson}
         onLogoClick={handleLogoClick}
         allowSecretTap={allowSecretTap}
         onSecretAdminOpen={() => setScreen('admin')}
@@ -533,13 +604,7 @@ export default function App() {
             }}
             briefModuleId={briefModuleId}
             onSelectBriefModule={(id) => setBriefModuleId(id)}
-            onOpenModuleBrief={(id) => {
-              setExamError('');
-              setConfigError('');
-              setBriefModuleId(id);
-              setHomeMode('brief');
-              window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-            }}
+            onOpenModuleBrief={handleOpenModuleBrief}
             onPracticeSingleModule={(id) => {
               setConfigError('');
               setExamError('');
@@ -633,6 +698,9 @@ export default function App() {
               setConfig((prev) => ({ ...prev, autoAdvance: !prev.autoAdvance }))
             }
             onStartQuiz={handleStartQuiz}
+            mistakeCount={mistakeIds.length}
+            onStartMistakeDrill={handleStartMistakeDrill}
+            onClearMistakeBank={handleClearMistakeBank}
           />
         )}
 
@@ -660,6 +728,7 @@ export default function App() {
             participant={participant}
             onRecordAnswer={handleRecordExamAnswer}
             onTabSwitch={handleTabSwitch}
+            onExamReady={handleExamReady}
           />
         )}
 
@@ -674,6 +743,7 @@ export default function App() {
             onRetakeSameMix={quizMode === 'exam' ? handleStartExam : handleStartQuiz}
             onRetakeMissed={handleRetakeMissed}
             onChangeConfig={() => setScreen('welcome')}
+            onOpenModuleBrief={handleOpenModuleBrief}
           />
         )}
 

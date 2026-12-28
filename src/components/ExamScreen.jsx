@@ -248,7 +248,7 @@ function ExamQuestionCard({
   );
 }
 
-export default function ExamScreen({
+function ExamSessionRunner({
   sessionKey,
   activeQuestions,
   currentIndex,
@@ -256,16 +256,73 @@ export default function ExamScreen({
   participant,
   onRecordAnswer,
   onTabSwitch,
+  onExamReady,
 }) {
+  const [countdown, setCountdown] = useState(3);
+  const [isReady, setIsReady] = useState(false);
+
   const onTabSwitchRef = useRef(onTabSwitch);
+  const onExamReadyRef = useRef(onExamReady);
   const lastSwitchAtRef = useRef(0);
+  const readyNotifiedRef = useRef(false);
 
   useEffect(() => {
     onTabSwitchRef.current = onTabSwitch;
   }, [onTabSwitch]);
 
-  // Silent tab-switch / focus-loss tracking & accidental refresh guard
   useEffect(() => {
+    onExamReadyRef.current = onExamReady;
+  }, [onExamReady]);
+
+  const startExamNow = useCallback(() => {
+    if (!readyNotifiedRef.current) {
+      readyNotifiedRef.current = true;
+      onExamReadyRef.current?.();
+    }
+    setIsReady(true);
+  }, []);
+
+  // 3-2-1 pre-exam countdown (prevents losing the first 2-3 seconds on Q1)
+  useEffect(() => {
+    if (isReady) return undefined;
+
+    const timer = setTimeout(() => {
+      if (countdown <= 1) {
+        startExamNow();
+      } else {
+        setCountdown((prev) => prev - 1);
+      }
+    }, 1000);
+
+    const handleReadyKey = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        clearTimeout(timer);
+        startExamNow();
+      }
+    };
+
+    window.addEventListener('keydown', handleReadyKey);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', handleReadyKey);
+    };
+  }, [isReady, countdown, startExamNow]);
+
+  // Accidental refresh guard active throughout the exam
+  useEffect(() => {
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  // Silent tab-switch / focus-loss tracking begins only once countdown finishes
+  useEffect(() => {
+    if (!isReady) return undefined;
+
     const recordSwitch = () => {
       const now = Date.now();
       if (now - lastSwitchAtRef.current < 1000) return;
@@ -283,21 +340,63 @@ export default function ExamScreen({
       recordSwitch();
     };
 
-    const handleBeforeUnload = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('blur', handleBlur);
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', handleBlur);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, []);
+  }, [isReady]);
+
+  if (!isReady) {
+    return (
+      <div className="max-w-lg mx-auto py-8 sm:py-12 select-none">
+        <div className="rounded-3xl border p-8 sm:p-10 text-center space-y-6 bg-white border-slate-200/90 shadow-xl shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-black/30">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/12 dark:text-sky-300 dark:border-sky-500/30">
+            <User className="w-3.5 h-3.5" />
+            <span className="max-w-[180px] truncate">{participant.name}</span>
+            <span className="font-bold">• {participant.unit}</span>
+            {participant.branch && (
+              <span className="text-slate-500 dark:text-zinc-400">• {participant.branch}</span>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">
+              Official MATS Exam Starting In
+            </div>
+            <div
+              aria-live="polite"
+              className="text-7xl sm:text-8xl font-black font-mono tracking-tight bg-gradient-to-b from-sky-500 to-cyan-500 bg-clip-text text-transparent animate-pulse"
+            >
+              {countdown}
+            </div>
+          </div>
+
+          <div className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400">
+            <strong>{activeQuestions.length} Stratified Questions</strong> •{' '}
+            <strong>{secondsPerQuestion}s / Q</strong> • Blind Scoring
+            <div className="text-[11px] mt-1 text-slate-400 dark:text-zinc-500">
+              Timer Soal #1 dimulai tepat setelah hitung mundur selesai.
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={startExamNow}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white text-sm font-semibold shadow-md shadow-sky-600/20 transition-all cursor-pointer"
+          >
+            <ClipboardCheck className="w-4 h-4" />
+            <span>Mulai Sekarang</span>
+          </button>
+
+          <p className="text-[11px] text-slate-400 dark:text-zinc-500 hidden sm:block">
+            Tip: Tekan Enter atau Space untuk langsung mulai.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const question = activeQuestions[currentIndex];
   if (!question) return null;
@@ -313,4 +412,8 @@ export default function ExamScreen({
       onRecordAnswer={onRecordAnswer}
     />
   );
+}
+
+export default function ExamScreen(props) {
+  return <ExamSessionRunner key={props.sessionKey} {...props} />;
 }

@@ -86,6 +86,7 @@ export const DEFAULT_MODULE_WEIGHTS = Object.fromEntries(
 export const MODULE_PRESETS = [
   {
     id: 'ALL',
+    group: 'document',
     label: 'All MATS (7)',
     enabled: {
       'Part 1': true,
@@ -108,6 +109,7 @@ export const MODULE_PRESETS = [
   },
   {
     id: 'PART3',
+    group: 'document',
     label: 'Part 3 Only (Vol. I–V)',
     enabled: {
       'Part 1': false,
@@ -130,6 +132,7 @@ export const MODULE_PRESETS = [
   },
   {
     id: 'CORE_OPS',
+    group: 'document',
     label: 'Ops Core (Vol. II–V)',
     enabled: {
       'Part 1': false,
@@ -147,6 +150,75 @@ export const MODULE_PRESETS = [
       'Vol. II': 30,
       'Vol. III': 25,
       'Vol. IV': 25,
+      'Vol. V': 20,
+    },
+  },
+  {
+    id: 'TWR_FOCUS',
+    group: 'unit',
+    label: 'TWR Focus',
+    enabled: {
+      'Part 1': true,
+      'Part 2': true,
+      'Vol. I': true,
+      'Vol. II': true,
+      'Vol. III': true,
+      'Vol. IV': true,
+      'Vol. V': true,
+    },
+    weights: {
+      'Part 1': 5,
+      'Part 2': 15,
+      'Vol. I': 5,
+      'Vol. II': 15,
+      'Vol. III': 35,
+      'Vol. IV': 10,
+      'Vol. V': 15,
+    },
+  },
+  {
+    id: 'APP_FOCUS',
+    group: 'unit',
+    label: 'APP Focus',
+    enabled: {
+      'Part 1': true,
+      'Part 2': true,
+      'Vol. I': true,
+      'Vol. II': true,
+      'Vol. III': true,
+      'Vol. IV': true,
+      'Vol. V': true,
+    },
+    weights: {
+      'Part 1': 5,
+      'Part 2': 10,
+      'Vol. I': 5,
+      'Vol. II': 20,
+      'Vol. III': 20,
+      'Vol. IV': 30,
+      'Vol. V': 10,
+    },
+  },
+  {
+    id: 'ACC_FOCUS',
+    group: 'unit',
+    label: 'ACC Focus',
+    enabled: {
+      'Part 1': true,
+      'Part 2': true,
+      'Vol. I': true,
+      'Vol. II': true,
+      'Vol. III': true,
+      'Vol. IV': true,
+      'Vol. V': true,
+    },
+    weights: {
+      'Part 1': 5,
+      'Part 2': 10,
+      'Vol. I': 15,
+      'Vol. II': 25,
+      'Vol. III': 5,
+      'Vol. IV': 20,
       'Vol. V': 20,
     },
   },

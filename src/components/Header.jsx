@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Radar, Sun, Moon, Download, Check, MonitorDown } from 'lucide-react';
+import { Radar, Sun, Moon, Check, MonitorDown } from 'lucide-react';
 import { MATS_METADATA } from '../data/modules.js';
 
 const SECRET_TAP_COUNT = 5;
@@ -12,7 +12,6 @@ export default function Header({
   isInstalled,
   isOfflineReady,
   onInstallClick,
-  onExportJson,
   onLogoClick,
   allowSecretTap = false,
   onSecretAdminOpen,
@@ -84,17 +83,6 @@ export default function Header({
               <span>Installed</span>
             </span>
           )}
-
-          <button
-            type="button"
-            onClick={onExportJson}
-            title="Export Full Unique JSON Question Bank"
-            aria-label={`Export JSON database (${questionCount} questions)`}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-semibold transition-colors bg-white border-slate-200/90 text-emerald-700 hover:bg-emerald-50/70 shadow-xs dark:bg-[#1e222a] dark:border-zinc-800 dark:text-emerald-300 dark:hover:bg-[#252a34] cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Export ({questionCount})</span>
-          </button>
 
           <button
             type="button"

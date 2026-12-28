@@ -6,6 +6,7 @@ import {
   EXAM_DIFFICULTY_TARGETS,
   EXAM_STRATIFIED_QUOTAS,
   MATS_MODULES,
+  MODULE_PRESETS,
 } from '../src/data/modules.js';
 import {
   buildStratifiedExamQuestions,
@@ -16,6 +17,7 @@ import {
   ensureBalancedWeights,
   filterQuestionPool,
   formatExamResultsCsv,
+  formatItemAnalysisCsv,
   formatSeconds,
   formatTime,
   getGradeInfo,
@@ -503,6 +505,65 @@ describe('Quiz utility functions', () => {
       expect(csv).toContain('Tab Switches');
       expect(csv).toContain(`"'=cmd|""/C calc""!A0"`);
       expect(csv).toContain("'+JATSC,TWR,2,40,50,80%,PASS,1,3,310.4,6.2,Vol. II,5/5,-");
+    });
+  });
+
+  describe('computeExamAnalytics difficultyBreakdown', () => {
+    it('groups accuracy and avg time per difficulty level in Easy/Medium/Hard order', () => {
+      const history = [
+        { module: 'Vol. II', difficulty: 'Hard', isCorrect: false, timedOut: false, timeSpentMs: 9000 },
+        { module: 'Part 1', difficulty: 'Easy', isCorrect: true, timedOut: false, timeSpentMs: 3000 },
+        { module: 'Vol. III', difficulty: 'Medium', isCorrect: true, timedOut: false, timeSpentMs: 5000 },
+        { module: 'Vol. IV', difficulty: 'Hard', isCorrect: true, timedOut: false, timeSpentMs: 7000 },
+      ];
+      const analytics = computeExamAnalytics(history, MATS_MODULES, 75);
+      expect(analytics.difficultyBreakdown).toEqual([
+        { level: 'Easy', total: 1, correct: 1, wrong: 0, accuracyPct: 100, avgTimeMs: 3000 },
+        { level: 'Medium', total: 1, correct: 1, wrong: 0, accuracyPct: 100, avgTimeMs: 5000 },
+        { level: 'Hard', total: 2, correct: 1, wrong: 1, accuracyPct: 50, avgTimeMs: 8000 },
+      ]);
+    });
+  });
+
+  describe('formatItemAnalysisCsv', () => {
+    it('outputs UTF-8 BOM, headers, RFC-4180 quoting, and formula neutralization', () => {
+      const csv = formatItemAnalysisCsv([
+        {
+          id: 'MATS-V4-024',
+          module: 'Vol. IV',
+          reference: 'MATS Part 3 Vol. IV, 7.14.3.1',
+          difficulty: 'Hard',
+          attempts: 10,
+          wrong: 7,
+          errorRatePct: 70,
+          question: '=SUM(A1:A2), "deviation" alert?',
+          correctAnswer: '+3.0 NM lateral',
+        },
+      ]);
+      expect(csv.startsWith('\uFEFF')).toBe(true);
+      expect(csv).toContain(
+        'Rank,Question ID,Module,MATS Reference,Difficulty,Attempts,Wrong,Error Rate %,Question,Correct Answer'
+      );
+      expect(csv).toContain(
+        '1,MATS-V4-024,Vol. IV,"MATS Part 3 Vol. IV, 7.14.3.1",Hard,10,7,70%,"\'=SUM(A1:A2), ""deviation"" alert?",\'+3.0 NM lateral'
+      );
+    });
+  });
+
+  describe('MODULE_PRESETS invariant', () => {
+    it('sums to exact 100% across enabled modules for every document and ATC unit preset', () => {
+      const presetIds = MODULE_PRESETS.map((p) => p.id);
+      expect(presetIds).toContain('TWR_FOCUS');
+      expect(presetIds).toContain('APP_FOCUS');
+      expect(presetIds).toContain('ACC_FOCUS');
+
+      for (const preset of MODULE_PRESETS) {
+        const sum = MODULE_IDS.filter((id) => preset.enabled[id]).reduce(
+          (acc, id) => acc + (preset.weights[id] || 0),
+          0
+        );
+        expect(sum, `Preset ${preset.id} must sum to 100%`).toBe(100);
+      }
     });
   });
 });

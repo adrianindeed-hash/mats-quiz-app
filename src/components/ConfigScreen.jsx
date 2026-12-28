@@ -32,6 +32,8 @@ const MatsBrief = lazy(() => import('./MatsBrief.jsx'));
 
 const FOUNDATIONS_MODULES = MATS_MODULES.filter((m) => m.group === 'Foundations');
 const PART3_MODULES = MATS_MODULES.filter((m) => m.group === 'Part 3 — Air Traffic Management');
+const DOCUMENT_PRESETS = MODULE_PRESETS.filter((p) => p.group !== 'unit');
+const UNIT_PRESETS = MODULE_PRESETS.filter((p) => p.group === 'unit');
 
 function ModuleCard({
   spec,
@@ -177,6 +179,9 @@ export default function ConfigScreen({
   onSelectSessionSize,
   onToggleAutoAdvance,
   onStartQuiz,
+  mistakeCount = 0,
+  onStartMistakeDrill,
+  onClearMistakeBank,
 }) {
   const activeCount = allocationPreview.activeModules.length;
 
@@ -502,26 +507,76 @@ export default function ConfigScreen({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {MODULE_PRESETS.map((preset) => (
+            <div className="flex flex-col sm:items-end gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-0.5">
+                  Scope:
+                </span>
+                {DOCUMENT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onApplyPreset(preset)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40 dark:hover:text-sky-300 cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
                 <button
-                  key={preset.id}
                   type="button"
-                  onClick={() => onApplyPreset(preset)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40 dark:hover:text-sky-300 cursor-pointer"
+                  onClick={onDistributeEqually}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-sky-50/80 border-sky-200/80 text-sky-700 hover:bg-sky-100/70 dark:bg-sky-500/10 dark:border-sky-500/25 dark:text-sky-300 dark:hover:bg-sky-500/20 cursor-pointer"
                 >
-                  {preset.label}
+                  Equal Split
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={onDistributeEqually}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-sky-50/80 border-sky-200/80 text-sky-700 hover:bg-sky-100/70 dark:bg-sky-500/10 dark:border-sky-500/25 dark:text-sky-300 dark:hover:bg-sky-500/20 cursor-pointer"
-              >
-                Equal Split
-              </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-0.5">
+                  ATC Unit:
+                </span>
+                {UNIT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onApplyPreset(preset)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors bg-indigo-50/80 border-indigo-200/90 text-indigo-700 hover:bg-indigo-100/80 dark:bg-indigo-500/12 dark:border-indigo-500/35 dark:text-indigo-300 dark:hover:bg-indigo-500/20 cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
+
+          {/* Personal Mistake Bank Strip (Practice Mode only) */}
+          {mistakeCount > 0 && (
+            <div className="mb-5 p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50/75 border-rose-200/90 dark:bg-rose-950/25 dark:border-rose-500/35">
+              <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-rose-900 dark:text-rose-200">
+                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  <strong>Personal Mistake Bank:</strong> {mistakeCount} previously missed question
+                  {mistakeCount === 1 ? '' : 's'} saved on this device.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onStartMistakeDrill}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Drill Mistakes ({mistakeCount} Qs)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClearMistakeBank}
+                  className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors bg-white/80 border-rose-200 text-rose-700 hover:bg-white dark:bg-[#23191d] dark:border-rose-500/35 dark:text-rose-300 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Foundations Group */}
           <div className="mb-5">
