@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Lock,
   LogOut,
@@ -314,8 +314,10 @@ export default function AdminDashboard({ onBack }) {
     setDateTo(to);
   };
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const filteredRecords = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const fromMs = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
     const toMs = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
 
@@ -335,7 +337,7 @@ export default function AdminDashboard({ onBack }) {
       }
       return true;
     });
-  }, [records, unitFilter, firstAttemptOnly, searchQuery, dateFrom, dateTo]);
+  }, [records, unitFilter, firstAttemptOnly, deferredSearchQuery, dateFrom, dateTo]);
 
   const filteredPathsSet = useMemo(
     () => new Set(filteredRecords.map((r) => r.pathname).filter(Boolean)),
@@ -1292,7 +1294,7 @@ export default function AdminDashboard({ onBack }) {
                   return (
                     <div
                       key={`${a.questionId}-${idx}`}
-                      className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+                      className={`review-item p-3.5 rounded-xl border text-xs space-y-1.5 ${
                         a.isCorrect
                           ? 'bg-emerald-50/40 border-emerald-200/80 dark:bg-emerald-950/15 dark:border-emerald-500/25'
                           : a.timedOut

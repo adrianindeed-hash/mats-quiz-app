@@ -1,7 +1,8 @@
-const CACHE_NAME = 'ats-sword-mats-v2026-08-6';
+const CACHE_NAME = 'ats-sword-mats-v2026-08-7';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
+  '/theme-init.js',
   '/manifest.json',
   '/icon.svg',
   '/icon-192.png',
@@ -39,6 +40,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/_vercel/')) return;
 
   // Network-first for HTML navigations so users get the latest release when online
   if (request.mode === 'navigate') {
@@ -61,6 +63,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.svg') ||
+    url.pathname === '/theme-init.js' ||
     url.pathname === '/manifest.json';
 
   if (isStaticAsset) {

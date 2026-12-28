@@ -1,14 +1,15 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { inject } from '@vercel/analytics';
 import './index.css';
 import App from './App.jsx';
 
-// Apply persisted theme synchronously before first render without inline scripts (CSP-safe)
-try {
-  const stored = window.localStorage.getItem('ats-sword:theme:v1');
-  document.documentElement.classList.toggle('dark', stored === 'dark');
-} catch {
-  // Ignore storage errors in restricted browsing contexts
+if (
+  import.meta.env.PROD &&
+  window.location.hostname !== 'localhost' &&
+  window.location.hostname !== '127.0.0.1'
+) {
+  inject();
 }
 
 createRoot(document.getElementById('root')).render(

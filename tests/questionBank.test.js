@@ -7,6 +7,13 @@ import {
 } from '../src/data/index.js';
 import { MATS_MODULES } from '../src/data/modules.js';
 import { MATS_BRIEF_MODULES } from '../src/data/brief.js';
+import {
+  AMENDMENT_2026_COUNT as STATIC_AMDT_COUNT,
+  BANK_TOTAL_COUNT,
+  MODULE_AMENDMENT_COUNTS as STATIC_MODULE_AMDT_COUNTS,
+  MODULE_COUNTS as STATIC_MODULE_COUNTS,
+  MODULE_POOL_COUNTS,
+} from '../src/data/bankStats.js';
 
 const EXPECTED_MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_DIFFICULTIES = new Set(['Easy', 'Medium', 'Hard']);
@@ -222,6 +229,26 @@ describe('MATS August 2026 Question Bank Integrity', () => {
         expect(hasBody, `Brief card ${card.id} must have bullets, table, or lightSignals`).toBe(
           true
         );
+      }
+    }
+  });
+
+  it('keeps lightweight bankStats.js counts 100% synchronized with QUESTION_BANK', () => {
+    expect(BANK_TOTAL_COUNT).toBe(QUESTION_BANK.length);
+    expect(STATIC_MODULE_COUNTS).toEqual(MODULE_COUNTS);
+    expect(STATIC_MODULE_AMDT_COUNTS).toEqual(MODULE_AMENDMENT_COUNTS);
+    expect(STATIC_AMDT_COUNT).toBe(AMENDMENT_2026_COUNT);
+
+    for (const moduleId of EXPECTED_MODULE_IDS) {
+      for (const diff of ['ALL', 'Easy', 'Medium', 'Hard']) {
+        const matching = QUESTION_BANK.filter(
+          (q) => q.module === moduleId && (diff === 'ALL' || q.difficulty === diff)
+        );
+        const amdt = matching.filter((q) => q.isAmendment2026 === true).length;
+        expect(MODULE_POOL_COUNTS[moduleId][diff]).toEqual({
+          all: matching.length,
+          amdt,
+        });
       }
     }
   });

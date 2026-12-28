@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { QUESTION_BANK } from '../src/data/index.js';
+import { MODULE_POOL_COUNTS } from '../src/data/bankStats.js';
 import {
   DEFAULT_ENABLED_MODULES,
   DEFAULT_MODULE_WEIGHTS,
@@ -251,6 +252,32 @@ describe('Quiz utility functions', () => {
       );
       expect(availableSum).toBe(expectedTotal);
       expect(result.totalPlanned).toBe(Math.min(100, expectedTotal));
+    });
+
+    it('produces identical breakdown when using precomputed poolCounts instead of questionBank', () => {
+      for (const selectedDifficulty of ['ALL', 'Easy', 'Medium', 'Hard']) {
+        for (const onlyAmendment2026 of [false, true]) {
+          const fromBank = computeAllocation({
+            moduleIds: MODULE_IDS,
+            enabledModules: DEFAULT_ENABLED_MODULES,
+            moduleWeights: DEFAULT_MODULE_WEIGHTS,
+            selectedDifficulty,
+            onlyAmendment2026,
+            sessionSize: 50,
+            questionBank: QUESTION_BANK,
+          });
+          const fromCounts = computeAllocation({
+            moduleIds: MODULE_IDS,
+            enabledModules: DEFAULT_ENABLED_MODULES,
+            moduleWeights: DEFAULT_MODULE_WEIGHTS,
+            selectedDifficulty,
+            onlyAmendment2026,
+            sessionSize: 50,
+            poolCounts: MODULE_POOL_COUNTS,
+          });
+          expect(fromCounts).toEqual(fromBank);
+        }
+      }
     });
   });
 

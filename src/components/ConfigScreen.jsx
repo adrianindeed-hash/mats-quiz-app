@@ -28,7 +28,7 @@ import {
   ATS_UNITS,
   EXAM_CONFIG,
 } from '../data/modules.js';
-import { MODULE_COUNTS, MODULE_AMENDMENT_COUNTS, AMENDMENT_2026_COUNT } from '../data/index.js';
+import { MODULE_COUNTS, MODULE_AMENDMENT_COUNTS, AMENDMENT_2026_COUNT } from '../data/bankStats.js';
 
 const MatsBrief = lazy(() => import('./MatsBrief.jsx'));
 
@@ -186,6 +186,9 @@ export default function ConfigScreen({
   mistakeCount = 0,
   onStartMistakeDrill,
   onClearMistakeBank,
+  onPreloadExam,
+  onPreloadPractice,
+  startingSession = false,
 }) {
   const activeCount = allocationPreview.activeModules.length;
 
@@ -250,6 +253,8 @@ export default function ConfigScreen({
         <button
           type="button"
           onClick={() => onSelectHomeMode('practice')}
+          onMouseEnter={() => onPreloadPractice?.()}
+          onFocus={() => onPreloadPractice?.()}
           className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
             homeMode === 'practice'
               ? 'bg-sky-50/80 border-sky-500 shadow-md shadow-sky-500/10 dark:bg-sky-500/10 dark:border-sky-500/70'
@@ -384,6 +389,8 @@ export default function ConfigScreen({
                       key={unit.id}
                       type="button"
                       onClick={() => onUpdateParticipant({ unit: unit.id })}
+                      onMouseEnter={() => onPreloadExam?.()}
+                      onFocus={() => onPreloadExam?.()}
                       aria-pressed={selected}
                       className={`p-3.5 rounded-xl border-2 text-center transition-all cursor-pointer ${
                         selected
@@ -506,13 +513,17 @@ export default function ConfigScreen({
 
             <button
               type="button"
+              disabled={startingSession}
+              onMouseEnter={() => onPreloadExam?.()}
+              onFocus={() => onPreloadExam?.()}
               onClick={onStartExam}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-sky-600/20 transition-all cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-sky-600/20 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>
-                Start Official Exam ({EXAM_CONFIG.totalQuestions} Questions •{' '}
-                {EXAM_CONFIG.secondsPerQuestion}s/Q)
+                {startingSession
+                  ? 'Loading questions...'
+                  : `Start Official Exam (${EXAM_CONFIG.totalQuestions} Questions • ${EXAM_CONFIG.secondsPerQuestion}s/Q)`}
               </span>
             </button>
           </div>
@@ -592,11 +603,16 @@ export default function ConfigScreen({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  disabled={startingSession}
+                  onMouseEnter={() => onPreloadPractice?.()}
+                  onFocus={() => onPreloadPractice?.()}
                   onClick={onStartMistakeDrill}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                 >
                   <Play className="w-3 h-3 fill-current" />
-                  <span>Drill Mistakes ({mistakeCount} Qs)</span>
+                  <span>
+                    {startingSession ? 'Loading...' : `Drill Mistakes (${mistakeCount} Qs)`}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -810,11 +826,18 @@ export default function ConfigScreen({
 
             <button
               type="button"
+              disabled={startingSession}
+              onMouseEnter={() => onPreloadPractice?.()}
+              onFocus={() => onPreloadPractice?.()}
               onClick={onStartQuiz}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-sky-600/20 transition-all cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-sky-600/20 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait"
             >
               <Play className="w-4 h-4 fill-current" />
-              <span>Start Practice ({allocationPreview.totalPlanned} Questions)</span>
+              <span>
+                {startingSession
+                  ? 'Loading questions...'
+                  : `Start Practice (${allocationPreview.totalPlanned} Questions)`}
+              </span>
             </button>
           </div>
         </div>

@@ -6,12 +6,21 @@ import {
   attachAttemptNumbers,
   buildStoredRecord,
   computeAggregateStats,
+  isAllowedSubmissionOrigin,
   isValidBlobPathname,
   summarizeRecord,
   validateBatchPathnames,
   validateExamSubmission,
   verifyAdminAuth,
 } from '../lib/examServer.js';
+import {
+  getCachedList,
+  getCachedSummary,
+  invalidateAfterDelete,
+  invalidateAfterWrite,
+  setCachedList,
+  setCachedSummary,
+} from '../lib/examCache.js';
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -61,6 +70,12 @@ export async function POST(request) {
   let unitTag = 'unknown';
 
   try {
+    const originCheck = isAllowedSubmissionOrigin(request);
+    if (!originCheck.ok) {
+      metric('exam_results.submitted', 1, { outcome: 'forbidden_origin', unit: unitTag });
+      return jsonResponse({ error: originCheck.error }, 403);
+    }
+
     if (!process.env.BLOB_READ_WRITE_TOKEN) {
       metric('exam_results.submitted', 1, { outcome: 'unconfigured', unit: unitTag });
       return jsonResponse({ error: 'Cloud storage is not configured on this deployment.' }, 503);
@@ -96,6 +111,8 @@ export async function POST(request) {
       addRandomSuffix: false,
       allowOverwrite: true,
     });
+
+    await invalidateAfterWrite({ pathname, summary: summarizeRecord(record, pathname) });
 
     metric('exam_results.submitted', 1, { outcome: 'success', unit: unitTag });
     return jsonResponse(
@@ -152,6 +169,12 @@ export async function GET(request) {
     const rawLimit = Number(url.searchParams.get('limit')) || 200;
     const limit = Math.max(1, Math.min(500, Math.round(rawLimit)));
 
+    const cachedList = await getCachedList(limit);
+    if (cachedList) {
+      metric('exam_results.admin_list', 1, { outcome: 'success', cache: 'list_hit' });
+      return jsonResponse(cachedList, 200);
+    }
+
     const listing = await list({ prefix: BLOB_PREFIX, limit });
     const sortedBlobs = [...(listing.blobs || [])].sort(
       (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
@@ -161,10 +184,15 @@ export async function GET(request) {
       await readWithConcurrency(sortedBlobs, 15, async (blob) => {
         if (!isValidBlobPathname(blob.pathname)) return null;
         try {
+          const cachedSummary = await getCachedSummary(blob.pathname);
+          if (cachedSummary) return cachedSummary;
+
           const res = await get(blob.pathname, { access: 'private' });
           if (!res || res.statusCode !== 200) return null;
           const data = await new Response(res.stream).json();
-          return summarizeRecord(data, blob.pathname);
+          const summary = summarizeRecord(data, blob.pathname);
+          await setCachedSummary(blob.pathname, summary);
+          return summary;
         } catch (readErr) {
           console.error('Failed reading exam blob:', blob.pathname, readErr);
           return null;
@@ -174,17 +202,17 @@ export async function GET(request) {
 
     const records = attachAttemptNumbers(rawRecords);
     const summary = computeAggregateStats(records);
+    const payload = {
+      records,
+      summary,
+      totalListed: sortedBlobs.length,
+      hasMore: Boolean(listing.hasMore),
+    };
 
-    metric('exam_results.admin_list', 1, { outcome: 'success' });
-    return jsonResponse(
-      {
-        records,
-        summary,
-        totalListed: sortedBlobs.length,
-        hasMore: Boolean(listing.hasMore),
-      },
-      200
-    );
+    await setCachedList(limit, payload);
+
+    metric('exam_results.admin_list', 1, { outcome: 'success', cache: 'miss' });
+    return jsonResponse(payload, 200);
   } catch (err) {
     console.error('GET /api/exam-results failed:', err);
     metric('exam_results.admin_list', 1, { outcome: 'error' });
@@ -221,6 +249,7 @@ export async function DELETE(request) {
       }
 
       await del(matched.url);
+      await invalidateAfterDelete([pathname]);
       metric('exam_results.deleted', 1, { outcome: 'success' });
       return jsonResponse({ ok: true, deleted: pathname, deletedCount: 1 }, 200);
     }
@@ -260,6 +289,7 @@ export async function DELETE(request) {
     }
 
     await del(matchedUrls);
+    await invalidateAfterDelete(matchedPathnames);
     metric('exam_results.deleted', matchedUrls.length, { outcome: 'batch_success' });
     return jsonResponse(
       { ok: true, deletedCount: matchedUrls.length, deleted: matchedPathnames },

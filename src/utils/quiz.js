@@ -89,6 +89,7 @@ export function computeAllocation({
   onlyAmendment2026 = false,
   sessionSize,
   questionBank,
+  poolCounts,
 }) {
   const activeModules = moduleIds.filter((id) => enabledModules[id]);
   const rawTotalWeight = activeModules.reduce((acc, id) => acc + (moduleWeights[id] || 0), 0);
@@ -98,13 +99,15 @@ export function computeAllocation({
 
   if (activeModules.length > 0 && rawTotalWeight > 0) {
     const rawQuotas = activeModules.map((id) => {
-      const pool = filterQuestionPool(questionBank, id, selectedDifficulty, onlyAmendment2026);
+      const poolCount = Array.isArray(questionBank)
+        ? filterQuestionPool(questionBank, id, selectedDifficulty, onlyAmendment2026).length
+        : poolCounts?.[id]?.[selectedDifficulty]?.[onlyAmendment2026 ? 'amdt' : 'all'] ?? 0;
       const normalizedRatio = (moduleWeights[id] || 0) / rawTotalWeight;
       const exact = normalizedRatio * sessionSize;
-      const floored = Math.min(pool.length, Math.floor(exact));
+      const floored = Math.min(poolCount, Math.floor(exact));
       return {
         id,
-        poolCount: pool.length,
+        poolCount,
         normalizedPct: Math.round(normalizedRatio * 100),
         floored,
         remainder: exact - Math.floor(exact),

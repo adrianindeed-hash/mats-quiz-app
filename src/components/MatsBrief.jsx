@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { BookOpen, Search, X, Printer, ArrowRight, FileText } from 'lucide-react';
 import { MATS_BRIEF_MODULES } from '../data/brief.js';
-import { MODULE_COUNTS } from '../data/index.js';
+import { MODULE_COUNTS } from '../data/bankStats.js';
 import { MATS_METADATA } from '../data/modules.js';
 
 function cardMatchesQuery(card, query) {
@@ -56,7 +56,8 @@ export default function MatsBrief({
   onPracticeModule,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const trimmedQuery = deferredSearchQuery.trim().toLowerCase();
 
   const matchesByModule = useMemo(() => {
     const map = {};

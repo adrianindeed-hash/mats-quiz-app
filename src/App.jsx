@@ -9,7 +9,8 @@ import {
   EXAM_DIFFICULTY_TARGETS,
   ATS_UNITS,
 } from './data/modules.js';
-import { QUESTION_BANK } from './data/index.js';
+import { BANK_TOTAL_COUNT, MODULE_POOL_COUNTS } from './data/bankStats.js';
+import { loadQuestionBank, preloadQuestionBank } from './data/loadQuestionBank.js';
 import {
   buildStratifiedExamQuestions,
   shuffleArray,
@@ -34,12 +35,17 @@ import {
 import { useTheme } from './hooks/useTheme.js';
 import { usePwaInstall } from './hooks/usePwaInstall.js';
 import Header from './components/Header.jsx';
-import InstallModal from './components/InstallModal.jsx';
 import ConfigScreen from './components/ConfigScreen.jsx';
-import QuizScreen from './components/QuizScreen.jsx';
-import ExamScreen from './components/ExamScreen.jsx';
-import ResultsScreen from './components/ResultsScreen.jsx';
 
+const loadInstallModal = () => import('./components/InstallModal.jsx');
+const loadQuizScreen = () => import('./components/QuizScreen.jsx');
+const loadExamScreen = () => import('./components/ExamScreen.jsx');
+const loadResultsScreen = () => import('./components/ResultsScreen.jsx');
+
+const InstallModal = lazy(loadInstallModal);
+const QuizScreen = lazy(loadQuizScreen);
+const ExamScreen = lazy(loadExamScreen);
+const ResultsScreen = lazy(loadResultsScreen);
 const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
 
 const CONFIG_STORAGE_KEY = 'ats-sword:config:v1';
@@ -47,10 +53,10 @@ const PARTICIPANT_STORAGE_KEY = 'ats-sword:participant:v1';
 const LOCAL_EXAM_HISTORY_KEY = 'ats-sword:local-exam-history:v1';
 const RECENT_EXAM_IDS_KEY = 'ats-sword:exam-recent-ids:v1';
 const MISTAKE_BANK_KEY = 'ats-sword:mistake-bank:v1';
-const RECENT_EXAM_IDS_CAP = Math.max(0, QUESTION_BANK.length - EXAM_CONFIG.totalQuestions);
+const RECENT_EXAM_IDS_CAP = Math.max(0, BANK_TOTAL_COUNT - EXAM_CONFIG.totalQuestions);
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_UNIT_IDS = new Set(ATS_UNITS.map((u) => u.id));
-const VALID_QUESTION_IDS = new Set(QUESTION_BANK.map((q) => q.id));
+const QUESTION_ID_RE = /^MATS-[A-Z0-9-]+$/;
 
 function isRekapHash() {
   return window.location.hash.toLowerCase() === '#rekap';
@@ -151,7 +157,7 @@ function loadMistakeIds() {
     const seen = new Set();
     const valid = [];
     for (const id of parsed) {
-      if (typeof id === 'string' && VALID_QUESTION_IDS.has(id) && !seen.has(id)) {
+      if (typeof id === 'string' && QUESTION_ID_RE.test(id) && !seen.has(id)) {
         seen.add(id);
         valid.push(id);
       }
@@ -165,7 +171,7 @@ function loadMistakeIds() {
 function applyMistakeUpdates(prevIds, outcomes) {
   const next = new Set(Array.isArray(prevIds) ? prevIds : []);
   for (const item of outcomes || []) {
-    if (!item || typeof item.questionId !== 'string' || !VALID_QUESTION_IDS.has(item.questionId)) {
+    if (!item || typeof item.questionId !== 'string' || !QUESTION_ID_RE.test(item.questionId)) {
       continue;
     }
     if (item.isCorrect) {
@@ -211,6 +217,7 @@ export default function App() {
 
   const [config, setConfig] = useState(loadSavedConfig);
   const [configError, setConfigError] = useState('');
+  const [startingSession, setStartingSession] = useState(false);
   const [screen, setScreen] = useState(() => (isRekapHash() ? 'admin' : 'welcome')); // 'welcome' | 'quiz' | 'exam' | 'results' | 'admin'
   const [quizMode, setQuizMode] = useState('practice'); // 'exam' | 'practice'
   const [showExitConfirm, setShowExitConfirm] = useState(false);
@@ -232,6 +239,12 @@ export default function App() {
 
   useEffect(() => {
     screenRef.current = screen;
+  }, [screen]);
+
+  useEffect(() => {
+    if (screen === 'exam' || screen === 'quiz') {
+      loadResultsScreen().catch(() => {});
+    }
   }, [screen]);
 
   useEffect(() => {
@@ -292,7 +305,7 @@ export default function App() {
         selectedDifficulty: config.selectedDifficulty,
         onlyAmendment2026: config.onlyAmendment2026,
         sessionSize: config.sessionSize,
-        questionBank: QUESTION_BANK,
+        poolCounts: MODULE_POOL_COUNTS,
       }),
     [
       config.enabledModules,
@@ -302,6 +315,16 @@ export default function App() {
       config.sessionSize,
     ]
   );
+
+  const preloadExamAssets = useCallback(() => {
+    preloadQuestionBank();
+    loadExamScreen().catch(() => {});
+  }, []);
+
+  const preloadPracticeAssets = useCallback(() => {
+    preloadQuestionBank();
+    loadQuizScreen().catch(() => {});
+  }, []);
 
   const launchPreparedSession = useCallback((items, mode) => {
     const prepared = shuffleArray(items).map((q) => ({
@@ -324,7 +347,8 @@ export default function App() {
     setScreen(mode === 'exam' ? 'exam' : 'quiz');
   }, []);
 
-  const handleStartExam = useCallback(() => {
+  const handleStartExam = useCallback(async () => {
+    if (startingSession) return;
     const trimmedName = participant.name.trim();
     if (trimmedName.length < 2) {
       setExamError('Masukkan nama lengkap minimal 2 karakter sebelum memulai ujian.');
@@ -336,20 +360,30 @@ export default function App() {
     }
 
     setExamError('');
+    // Unlock Web Audio synchronously inside the user gesture before awaiting dynamic chunks
     if (examCueEnabled) {
       unlockExamCueAudio();
     }
-    const selected = buildStratifiedExamQuestions(
-      QUESTION_BANK,
-      EXAM_STRATIFIED_QUOTAS,
-      EXAM_CONFIG.totalQuestions,
-      {
-        difficultyTargets: EXAM_DIFFICULTY_TARGETS,
-        recentQuestionIds: loadRecentExamIds(),
-      }
-    );
-    launchPreparedSession(selected, 'exam');
-  }, [participant.name, participant.unit, examCueEnabled, launchPreparedSession]);
+
+    setStartingSession(true);
+    try {
+      const [questionBank] = await Promise.all([loadQuestionBank(), loadExamScreen()]);
+      const selected = buildStratifiedExamQuestions(
+        questionBank,
+        EXAM_STRATIFIED_QUOTAS,
+        EXAM_CONFIG.totalQuestions,
+        {
+          difficultyTargets: EXAM_DIFFICULTY_TARGETS,
+          recentQuestionIds: loadRecentExamIds(),
+        }
+      );
+      launchPreparedSession(selected, 'exam');
+    } catch {
+      setExamError('Gagal memuat bank soal. Periksa koneksi internet lalu coba lagi.');
+    } finally {
+      setStartingSession(false);
+    }
+  }, [startingSession, participant.name, participant.unit, examCueEnabled, launchPreparedSession]);
 
   const handleToggleExamCue = useCallback(() => {
     setExamCueEnabled((prev) => {
@@ -360,7 +394,8 @@ export default function App() {
     });
   }, []);
 
-  const handleStartQuiz = useCallback(() => {
+  const handleStartQuiz = useCallback(async () => {
+    if (startingSession) return;
     if (allocationPreview.activeModules.length === 0) {
       setConfigError('Select at least one MATS module to start the assessment.');
       return;
@@ -373,42 +408,76 @@ export default function App() {
     }
 
     setConfigError('');
-    let compiled = [];
-    for (const id of allocationPreview.activeModules) {
-      const target = allocationPreview.breakdown[id]?.plannedCount || 0;
-      if (target > 0) {
-        const pool = filterQuestionPool(
-          QUESTION_BANK,
-          id,
-          config.selectedDifficulty,
-          config.onlyAmendment2026
-        );
-        compiled = compiled.concat(shuffleArray(pool).slice(0, target));
+    setStartingSession(true);
+    try {
+      const [questionBank] = await Promise.all([loadQuestionBank(), loadQuizScreen()]);
+      let compiled = [];
+      for (const id of allocationPreview.activeModules) {
+        const target = allocationPreview.breakdown[id]?.plannedCount || 0;
+        if (target > 0) {
+          const pool = filterQuestionPool(
+            questionBank,
+            id,
+            config.selectedDifficulty,
+            config.onlyAmendment2026
+          );
+          compiled = compiled.concat(shuffleArray(pool).slice(0, target));
+        }
       }
+      launchPreparedSession(compiled, 'practice');
+    } catch {
+      setConfigError('Failed to load question bank. Check your connection and try again.');
+    } finally {
+      setStartingSession(false);
     }
-    launchPreparedSession(compiled, 'practice');
   }, [
+    startingSession,
     allocationPreview,
     config.selectedDifficulty,
     config.onlyAmendment2026,
     launchPreparedSession,
   ]);
 
-  const handleRetakeMissed = useCallback(() => {
+  const handleRetakeMissed = useCallback(async () => {
+    if (startingSession) return;
     const missedIds = new Set(answerHistory.filter((r) => !r.isCorrect).map((r) => r.questionId));
-    const missedQuestions = QUESTION_BANK.filter((q) => missedIds.has(q.id));
-    if (missedQuestions.length > 0) {
-      launchPreparedSession(missedQuestions, 'practice');
-    }
-  }, [answerHistory, launchPreparedSession]);
+    if (missedIds.size === 0) return;
 
-  const handleStartMistakeDrill = useCallback(() => {
-    const idSet = new Set(mistakeIds);
-    const drillQuestions = QUESTION_BANK.filter((q) => idSet.has(q.id));
-    if (drillQuestions.length > 0) {
-      launchPreparedSession(drillQuestions, 'practice');
+    setStartingSession(true);
+    try {
+      const [questionBank] = await Promise.all([loadQuestionBank(), loadQuizScreen()]);
+      const missedQuestions = questionBank.filter((q) => missedIds.has(q.id));
+      if (missedQuestions.length > 0) {
+        launchPreparedSession(missedQuestions, 'practice');
+      }
+    } catch {
+      setConfigError('Failed to load question bank. Check your connection and try again.');
+    } finally {
+      setStartingSession(false);
     }
-  }, [mistakeIds, launchPreparedSession]);
+  }, [startingSession, answerHistory, launchPreparedSession]);
+
+  const handleStartMistakeDrill = useCallback(async () => {
+    if (startingSession || mistakeIds.length === 0) return;
+    setStartingSession(true);
+    try {
+      const [questionBank] = await Promise.all([loadQuestionBank(), loadQuizScreen()]);
+      const validIds = new Set(questionBank.map((q) => q.id));
+      const prunedIds = mistakeIds.filter((id) => validIds.has(id));
+      if (prunedIds.length !== mistakeIds.length) {
+        setMistakeIds(prunedIds);
+      }
+      const idSet = new Set(prunedIds);
+      const drillQuestions = questionBank.filter((q) => idSet.has(q.id));
+      if (drillQuestions.length > 0) {
+        launchPreparedSession(drillQuestions, 'practice');
+      }
+    } catch {
+      setConfigError('Failed to load question bank. Check your connection and try again.');
+    } finally {
+      setStartingSession(false);
+    }
+  }, [startingSession, mistakeIds, launchPreparedSession]);
 
   const handleClearMistakeBank = useCallback(() => {
     setMistakeIds([]);
@@ -556,7 +625,7 @@ export default function App() {
   return (
     <div className="min-h-screen transition-colors duration-300 font-sans selection:bg-sky-500 selection:text-white bg-[#f8fafc] text-slate-800 dark:bg-[#14171c] dark:text-zinc-200">
       <Header
-        questionCount={QUESTION_BANK.length}
+        questionCount={BANK_TOTAL_COUNT}
         darkMode={darkMode}
         onToggleTheme={toggleTheme}
         isInstalled={isInstalled}
@@ -567,11 +636,15 @@ export default function App() {
         onSecretAdminOpen={() => setScreen('admin')}
       />
 
-      <InstallModal
-        open={showInstallModal}
-        isOfflineReady={isOfflineReady}
-        onClose={closeInstallModal}
-      />
+      {showInstallModal && (
+        <Suspense fallback={null}>
+          <InstallModal
+            open={showInstallModal}
+            isOfflineReady={isOfflineReady}
+            onClose={closeInstallModal}
+          />
+        </Suspense>
+      )}
 
       {showExitConfirm && (
         <div
@@ -622,7 +695,7 @@ export default function App() {
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         {screen === 'welcome' && (
           <ConfigScreen
-            totalBankCount={QUESTION_BANK.length}
+            totalBankCount={BANK_TOTAL_COUNT}
             homeMode={homeMode}
             onSelectHomeMode={(nextMode) => {
               setExamError('');
@@ -730,52 +803,79 @@ export default function App() {
             mistakeCount={mistakeIds.length}
             onStartMistakeDrill={handleStartMistakeDrill}
             onClearMistakeBank={handleClearMistakeBank}
+            onPreloadExam={preloadExamAssets}
+            onPreloadPractice={preloadPracticeAssets}
+            startingSession={startingSession}
           />
         )}
 
         {screen === 'quiz' && (
-          <QuizScreen
-            sessionKey={sessionKey}
-            activeQuestions={activeQuestions}
-            currentIndex={currentIndex}
-            selectedOption={selectedOption}
-            isAnswered={isAnswered}
-            score={score}
-            autoAdvance={config.autoAdvance}
-            elapsedRef={elapsedRef}
-            onSelectAnswer={handleSelectPracticeAnswer}
-            onNextQuestion={handleNextPracticeQuestion}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                Loading practice session...
+              </div>
+            }
+          >
+            <QuizScreen
+              sessionKey={sessionKey}
+              activeQuestions={activeQuestions}
+              currentIndex={currentIndex}
+              selectedOption={selectedOption}
+              isAnswered={isAnswered}
+              score={score}
+              autoAdvance={config.autoAdvance}
+              elapsedRef={elapsedRef}
+              onSelectAnswer={handleSelectPracticeAnswer}
+              onNextQuestion={handleNextPracticeQuestion}
+            />
+          </Suspense>
         )}
 
         {screen === 'exam' && (
-          <ExamScreen
-            sessionKey={sessionKey}
-            activeQuestions={activeQuestions}
-            currentIndex={currentIndex}
-            secondsPerQuestion={EXAM_CONFIG.secondsPerQuestion}
-            participant={participant}
-            onRecordAnswer={handleRecordExamAnswer}
-            onTabSwitch={handleTabSwitch}
-            onExamReady={handleExamReady}
-            examCueEnabled={examCueEnabled}
-            onToggleExamCue={handleToggleExamCue}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                Loading exam simulator...
+              </div>
+            }
+          >
+            <ExamScreen
+              sessionKey={sessionKey}
+              activeQuestions={activeQuestions}
+              currentIndex={currentIndex}
+              secondsPerQuestion={EXAM_CONFIG.secondsPerQuestion}
+              participant={participant}
+              onRecordAnswer={handleRecordExamAnswer}
+              onTabSwitch={handleTabSwitch}
+              onExamReady={handleExamReady}
+              examCueEnabled={examCueEnabled}
+              onToggleExamCue={handleToggleExamCue}
+            />
+          </Suspense>
         )}
 
         {screen === 'results' && (
-          <ResultsScreen
-            mode={quizMode}
-            participant={participant}
-            totalQuestions={activeQuestions.length}
-            score={score}
-            elapsedSeconds={finalElapsedSeconds}
-            answerHistory={answerHistory}
-            onRetakeSameMix={quizMode === 'exam' ? handleStartExam : handleStartQuiz}
-            onRetakeMissed={handleRetakeMissed}
-            onChangeConfig={() => setScreen('welcome')}
-            onOpenModuleBrief={handleOpenModuleBrief}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                Loading results summary...
+              </div>
+            }
+          >
+            <ResultsScreen
+              mode={quizMode}
+              participant={participant}
+              totalQuestions={activeQuestions.length}
+              score={score}
+              elapsedSeconds={finalElapsedSeconds}
+              answerHistory={answerHistory}
+              onRetakeSameMix={quizMode === 'exam' ? handleStartExam : handleStartQuiz}
+              onRetakeMissed={handleRetakeMissed}
+              onChangeConfig={() => setScreen('welcome')}
+              onOpenModuleBrief={handleOpenModuleBrief}
+            />
+          </Suspense>
         )}
 
         {screen === 'admin' && (

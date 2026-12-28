@@ -3,12 +3,24 @@ import {
   attachAttemptNumbers,
   buildStoredRecord,
   computeAggregateStats,
+  isAllowedSubmissionOrigin,
   isValidBlobPathname,
   summarizeRecord,
   validateBatchPathnames,
   validateExamSubmission,
   verifyAdminAuth,
 } from '../lib/examServer.js';
+import {
+  LIST_CACHE_TAG,
+  getCachedList,
+  getCachedSummary,
+  invalidateAfterDelete,
+  invalidateAfterWrite,
+  listCacheKey,
+  setCachedList,
+  setCachedSummary,
+  summaryCacheKey,
+} from '../lib/examCache.js';
 
 describe('Exam Server Helpers (lib/examServer.js)', () => {
   describe('verifyAdminAuth', () => {
@@ -255,6 +267,143 @@ describe('Exam Server Helpers (lib/examServer.js)', () => {
       expect(agg.byUnit.APP.count).toBe(0);
       expect(agg.moduleErrors[0].id).toBe('Vol. III');
       expect(agg.moduleErrors[0].wrong).toBe(8);
+    });
+  });
+
+  describe('isAllowedSubmissionOrigin', () => {
+    it('allows same-origin requests, sec-fetch-site same-origin/none, and headerless callers', () => {
+      expect(
+        isAllowedSubmissionOrigin({
+          headers: new Headers({
+            origin: 'https://mats-quiz-app.vercel.app',
+            host: 'mats-quiz-app.vercel.app',
+            'sec-fetch-site': 'same-origin',
+          }),
+        }).ok
+      ).toBe(true);
+
+      expect(
+        isAllowedSubmissionOrigin({
+          headers: {
+            Origin: 'https://mats-quiz-app.vercel.app',
+            'X-Forwarded-Host': 'mats-quiz-app.vercel.app, proxy.internal',
+            'Sec-Fetch-Site': 'none',
+          },
+        }).ok
+      ).toBe(true);
+
+      expect(isAllowedSubmissionOrigin({ headers: new Headers() }).ok).toBe(true);
+    });
+
+    it('rejects cross-site, mismatched origin host, and malformed origin headers', () => {
+      expect(
+        isAllowedSubmissionOrigin({
+          headers: new Headers({ 'sec-fetch-site': 'cross-site' }),
+        }).ok
+      ).toBe(false);
+
+      expect(
+        isAllowedSubmissionOrigin({
+          headers: new Headers({
+            origin: 'https://evil.example',
+            host: 'mats-quiz-app.vercel.app',
+          }),
+        }).ok
+      ).toBe(false);
+
+      expect(
+        isAllowedSubmissionOrigin({
+          headers: new Headers({
+            origin: 'not-a-valid-url',
+            host: 'mats-quiz-app.vercel.app',
+          }),
+        }).ok
+      ).toBe(false);
+    });
+  });
+
+  describe('examCache (lib/examCache.js)', () => {
+    function createMockCache() {
+      const store = new Map();
+      const tagMap = new Map();
+      return {
+        store,
+        expiredTags: [],
+        async get(key) {
+          return store.has(key) ? store.get(key) : null;
+        },
+        async set(key, value, opts) {
+          store.set(key, value);
+          for (const tag of opts?.tags || []) {
+            if (!tagMap.has(tag)) tagMap.set(tag, new Set());
+            tagMap.get(tag).add(key);
+          }
+        },
+        async delete(key) {
+          store.delete(key);
+        },
+        async expireTag(tag) {
+          this.expiredTags.push(tag);
+          const keys = tagMap.get(tag);
+          if (keys) {
+            for (const k of keys) store.delete(k);
+            tagMap.delete(tag);
+          }
+        },
+      };
+    }
+
+    it('round-trips cached lists and summaries and invalidates on write/delete', async () => {
+      const mock = createMockCache();
+      const pathname = 'exam-results/2026-12-28T00-00-00-000Z_abc.json';
+      const summary = { id: 'abc', pathname, score: 45 };
+      const listPayload = { records: [summary], summary: {}, totalListed: 1, hasMore: false };
+
+      expect(await getCachedList(200, mock)).toBeNull();
+      expect(await setCachedList(200, listPayload, mock)).toBe(true);
+      expect(await getCachedList(200, mock)).toEqual(listPayload);
+
+      expect(await getCachedSummary(pathname, mock)).toBeNull();
+      expect(await setCachedSummary(pathname, summary, mock)).toBe(true);
+      expect(await getCachedSummary(pathname, mock)).toEqual(summary);
+
+      const p2 = 'exam-results/2026-12-28T00-01-00-000Z_def.json';
+      const s2 = { id: 'def', pathname: p2, score: 39 };
+      await invalidateAfterWrite({ pathname: p2, summary: s2 }, mock);
+      expect(mock.expiredTags).toContain(LIST_CACHE_TAG);
+      expect(mock.store.has(listCacheKey(200))).toBe(false);
+      expect(await getCachedSummary(p2, mock)).toEqual(s2);
+
+      await invalidateAfterDelete([pathname, p2], mock);
+      expect(mock.store.has(summaryCacheKey(pathname))).toBe(false);
+      expect(mock.store.has(summaryCacheKey(p2))).toBe(false);
+      expect(mock.expiredTags.length).toBe(2);
+    });
+
+    it('degrades gracefully when cache throws errors', async () => {
+      const broken = {
+        async get() {
+          throw new Error('cache down');
+        },
+        async set() {
+          throw new Error('cache down');
+        },
+        async delete() {
+          throw new Error('cache down');
+        },
+        async expireTag() {
+          throw new Error('cache down');
+        },
+      };
+
+      expect(await getCachedList(200, broken)).toBeNull();
+      expect(await setCachedList(200, { records: [] }, broken)).toBe(false);
+      expect(await getCachedSummary('exam-results/a.json', broken)).toBeNull();
+      expect(await setCachedSummary('exam-results/a.json', { id: 'a' }, broken)).toBe(false);
+      await expect(
+        invalidateAfterWrite({ pathname: 'exam-results/a.json', summary: { id: 'a' } }, broken)
+      ).resolves.toBeUndefined();
+      await expect(invalidateAfterDelete(['exam-results/a.json'], broken)).resolves.toBeUndefined();
     });
   });
 });
