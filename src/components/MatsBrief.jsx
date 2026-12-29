@@ -1,8 +1,11 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
-import { BookOpen, Search, X, Printer, ArrowRight, FileText, Hash } from 'lucide-react';
+import React, { lazy, Suspense, useDeferredValue, useMemo, useState } from 'react';
+import { BookOpen, Search, X, Printer, ArrowRight, FileText, Hash, Star, Zap } from 'lucide-react';
 import { MATS_BRIEF_MODULES } from '../data/brief.js';
+import { MATS_FLASHCARDS } from '../data/flashcards.js';
 import { MODULE_COUNTS } from '../data/bankStats.js';
 import { MATS_METADATA } from '../data/modules.js';
+
+const FlashcardDrill = lazy(() => import('./FlashcardDrill.jsx'));
 
 const UNIT_FILTERS = [
   { id: 'ALL', label: 'All Units' },
@@ -83,21 +86,31 @@ export default function MatsBrief({
   activeModuleId,
   onSelectModule,
   onPracticeModule,
+  briefBookmarks = [],
+  onToggleBriefBookmark,
+  savedOnly = false,
+  onToggleSavedOnly,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [unitFilter, setUnitFilter] = useState('ALL');
+  const [viewMode, setViewMode] = useState('handbook'); // 'handbook' | 'flashcards'
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const trimmedQuery = deferredSearchQuery.trim().toLowerCase();
+
+  const bookmarkSet = useMemo(() => new Set(briefBookmarks), [briefBookmarks]);
 
   const matchesByModule = useMemo(() => {
     const map = {};
     for (const mod of MATS_BRIEF_MODULES) {
       map[mod.id] = mod.cards.filter(
-        (card) => cardMatchesUnit(card, unitFilter) && cardMatchesQuery(card, trimmedQuery)
+        (card) =>
+          (!savedOnly || bookmarkSet.has(card.id)) &&
+          cardMatchesUnit(card, unitFilter) &&
+          cardMatchesQuery(card, trimmedQuery)
       );
     }
     return map;
-  }, [trimmedQuery, unitFilter]);
+  }, [trimmedQuery, unitFilter, savedOnly, bookmarkSet]);
 
   const totalMatches = useMemo(
     () => Object.values(matchesByModule).reduce((sum, list) => sum + list.length, 0),
@@ -113,7 +126,7 @@ export default function MatsBrief({
     MATS_BRIEF_MODULES.find((m) => m.id === activeModuleId) || MATS_BRIEF_MODULES[0];
 
   const displayedEntries = useMemo(() => {
-    if (!trimmedQuery) {
+    if (!trimmedQuery && !savedOnly) {
       return (matchesByModule[activeModule.id] || []).map((card) => ({
         mod: activeModule,
         card,
@@ -127,7 +140,7 @@ export default function MatsBrief({
       }
     }
     return entries;
-  }, [trimmedQuery, activeModule, matchesByModule]);
+  }, [trimmedQuery, savedOnly, activeModule, matchesByModule]);
 
   const handleJumpToCard = (cardId) => {
     const el = document.getElementById(`brief-${cardId}`);
@@ -136,11 +149,12 @@ export default function MatsBrief({
     }
   };
 
-  const hasActiveFilter = Boolean(trimmedQuery) || unitFilter !== 'ALL';
+  const hasActiveFilter = Boolean(trimmedQuery) || unitFilter !== 'ALL' || savedOnly;
+  const isCrossModuleView = Boolean(trimmedQuery) || savedOnly;
 
   return (
     <div className="space-y-5">
-      {/* Header + Quick Search + Unit Filter */}
+      {/* Header + Quick Search + Unit Filter + Flashcard Kilat */}
       <div className="rounded-2xl border p-5 sm:p-6 bg-white border-slate-200/90 shadow-lg shadow-slate-200/40 dark:bg-[#1b1f26] dark:border-zinc-800/90 dark:shadow-xl dark:shadow-black/20">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-zinc-800">
           <div className="flex items-start gap-3">
@@ -158,7 +172,22 @@ export default function MatsBrief({
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 no-print">
+          <div className="flex flex-wrap items-center gap-2 no-print">
+            <button
+              type="button"
+              aria-pressed={viewMode === 'flashcards'}
+              onClick={() =>
+                setViewMode((prev) => (prev === 'flashcards' ? 'handbook' : 'flashcards'))
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                viewMode === 'flashcards'
+                  ? 'bg-amber-500 border-amber-500 text-white shadow-sm shadow-amber-500/25'
+                  : 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/12 dark:border-amber-500/40 dark:text-amber-300 dark:hover:bg-amber-500/20'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>Flashcard Kilat ({MATS_FLASHCARDS.length})</span>
+            </button>
             {/* Unit Relevance Filter */}
             <div
               className="inline-flex items-center p-1 rounded-xl border bg-slate-50 border-slate-200/90 dark:bg-[#14171c] dark:border-zinc-800 shrink-0"
@@ -185,12 +214,32 @@ export default function MatsBrief({
               })}
             </div>
 
-            <div className="relative w-full sm:w-64 lg:w-60">
+            <button
+              type="button"
+              aria-pressed={savedOnly}
+              onClick={() => {
+                setViewMode('handbook');
+                onToggleSavedOnly?.();
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                savedOnly && viewMode === 'handbook'
+                  ? 'bg-amber-100 border-amber-400 text-amber-900 dark:bg-amber-500/20 dark:border-amber-500/50 dark:text-amber-200'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-amber-300 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200'
+              }`}
+            >
+              <Star className={`w-3.5 h-3.5 ${briefBookmarks.length > 0 ? 'fill-amber-400 text-amber-500' : ''}`} />
+              <span>Saved ({briefBookmarks.length})</span>
+            </button>
+
+            <div className="relative w-full sm:w-56">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (viewMode === 'flashcards') setViewMode('handbook');
+                }}
                 placeholder="Search RCF, RRSM, ACAS, ZTZ..."
                 aria-label="Search MATS Brief across all modules"
                 className="w-full pl-10 pr-9 py-2 rounded-xl border text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/40 bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#14171c] dark:border-zinc-700 dark:text-zinc-100 dark:placeholder:text-zinc-500"
@@ -209,219 +258,271 @@ export default function MatsBrief({
           </div>
         </div>
 
-        {/* 7-Module Pill Bar */}
-        <div
-          className="flex flex-wrap gap-2 pt-4 no-print"
-          role="tablist"
-          aria-label="MATS modules"
-        >
-          {MATS_BRIEF_MODULES.map((mod) => {
-            const isActive = !trimmedQuery && mod.id === activeModule.id;
-            const visibleCount = (matchesByModule[mod.id] || []).length;
-            const hasNoMatch = hasActiveFilter && visibleCount === 0;
+        {/* 7-Module Pill Bar (Handbook view only) */}
+        {viewMode === 'handbook' && (
+          <div
+            className="flex flex-wrap gap-2 pt-4 no-print"
+            role="tablist"
+            aria-label="MATS modules"
+          >
+            {MATS_BRIEF_MODULES.map((mod) => {
+              const isActive = !isCrossModuleView && mod.id === activeModule.id;
+              const visibleCount = (matchesByModule[mod.id] || []).length;
+              const hasNoMatch = hasActiveFilter && visibleCount === 0;
 
-            return (
-              <button
-                key={mod.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => {
-                  onSelectModule(mod.id);
-                  if (trimmedQuery) setSearchQuery('');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-sky-600 border-sky-600 text-white shadow-sm shadow-sky-600/20'
-                    : hasNoMatch
-                      ? 'bg-slate-50 border-slate-200 text-slate-400 opacity-60 hover:opacity-100 dark:bg-[#171a20] dark:border-zinc-800 dark:text-zinc-500'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-sky-300 hover:bg-sky-50/70 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40'
-                }`}
-              >
-                <span>{mod.id}</span>
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                    trimmedQuery && visibleCount > 0
-                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                      : isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-white border border-slate-200 text-slate-500 dark:bg-[#181b21] dark:border-zinc-700 dark:text-zinc-400'
+              return (
+                <button
+                  key={mod.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    onSelectModule(mod.id);
+                    if (trimmedQuery) setSearchQuery('');
+                    if (savedOnly) onToggleSavedOnly?.();
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-sky-600 border-sky-600 text-white shadow-sm shadow-sky-600/20'
+                      : hasNoMatch
+                        ? 'bg-slate-50 border-slate-200 text-slate-400 opacity-60 hover:opacity-100 dark:bg-[#171a20] dark:border-zinc-800 dark:text-zinc-500'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-sky-300 hover:bg-sky-50/70 dark:bg-[#222730] dark:border-zinc-700/80 dark:text-zinc-200 dark:hover:border-sky-500/40'
                   }`}
                 >
-                  {visibleCount}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  <span>{mod.id}</span>
+                  <span
+                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
+                      isCrossModuleView && visibleCount > 0
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                        : isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white border border-slate-200 text-slate-500 dark:bg-[#181b21] dark:border-zinc-700 dark:text-zinc-400'
+                    }`}
+                  >
+                    {visibleCount}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {trimmedQuery && (
+        {viewMode === 'handbook' && isCrossModuleView && (
           <div className="mt-3 text-xs text-slate-500 dark:text-zinc-400 no-print">
             Showing <strong className="text-slate-800 dark:text-zinc-100">{totalMatches}</strong>{' '}
-            matching topic{totalMatches === 1 ? '' : 's'} across all 7 modules
-            {unitFilter !== 'ALL' ? ` for ${unitFilter}` : ''} matching{' '}
-            <span className="font-mono font-semibold text-sky-700 dark:text-sky-300">
-              &ldquo;{searchQuery.trim()}&rdquo;
-            </span>
+            {savedOnly ? 'saved ' : 'matching '}topic{totalMatches === 1 ? '' : 's'} across all 7
+            modules
+            {unitFilter !== 'ALL' ? ` for ${unitFilter}` : ''}
+            {trimmedQuery ? (
+              <>
+                {' '}
+                matching{' '}
+                <span className="font-mono font-semibold text-sky-700 dark:text-sky-300">
+                  &ldquo;{searchQuery.trim()}&rdquo;
+                </span>
+              </>
+            ) : null}
             . Click any module tab or <strong>Open</strong> button to focus on that module.
           </div>
         )}
       </div>
 
-      {/* Active Module Banner + Quick Jump Pills */}
-      {!trimmedQuery && (
-        <div className="rounded-2xl border p-5 sm:p-6 bg-gradient-to-br from-sky-50/90 via-white to-cyan-50/50 border-sky-200/80 dark:from-sky-950/35 dark:via-[#1b1f26] dark:to-[#181b21] dark:border-sky-500/25 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
-                <FileText className="w-3.5 h-3.5" />
-                <span>{activeModule.partLabel}</span>
-                <span className="text-slate-300 dark:text-zinc-600">•</span>
-                <span className="font-mono">
-                  {displayedEntries.length} Topic{displayedEntries.length === 1 ? '' : 's'}
-                  {unitFilter !== 'ALL' ? ` (${unitFilter})` : ''}
-                </span>
-                <span className="text-slate-300 dark:text-zinc-600">•</span>
-                <span className="font-mono">{MODULE_COUNTS[activeModule.id] || 0} Bank Qs</span>
-              </div>
-              <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-zinc-100">
-                {activeModule.title}
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400">
-                {activeModule.subtitle}
-              </p>
+      {/* Flashcard Kilat View */}
+      {viewMode === 'flashcards' ? (
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+              Loading Flashcard Kilat...
             </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0 no-print">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-colors bg-white border-slate-300 text-slate-700 hover:bg-slate-50 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print / PDF</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onPracticeModule(activeModule.id)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-sm shadow-sky-600/20 transition-all cursor-pointer"
-              >
-                <span>Practice This Module</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {displayedEntries.length > 1 && (
-            <div className="pt-3.5 border-t border-sky-200/70 dark:border-sky-500/20 no-print">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2">
-                <Hash className="w-3 h-3" />
-                <span>Quick Jump</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {displayedEntries.map(({ card }) => (
-                  <button
-                    key={card.id}
-                    type="button"
-                    onClick={() => handleJumpToCard(card.id)}
-                    className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors bg-white/85 border-slate-200/90 text-slate-700 hover:border-sky-400 hover:text-sky-700 hover:bg-sky-50 dark:bg-[#1f242d] dark:border-zinc-700/80 dark:text-zinc-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300 cursor-pointer"
-                  >
-                    {shortJumpLabel(card.title)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Cards Grid */}
-      {displayedEntries.length === 0 ? (
-        <div className="rounded-2xl border p-8 text-center bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
-          <p className="text-sm font-semibold text-slate-700 dark:text-zinc-200">
-            No brief topics match the current search or unit filter.
-          </p>
-          <p className="text-xs mt-1 text-slate-500 dark:text-zinc-400">
-            Try switching to <strong>All Units</strong> or searching &ldquo;FL200&rdquo;,
-            &ldquo;RCF&rdquo;, &ldquo;RRSM&rdquo;, or &ldquo;ACAS&rdquo;.
-          </p>
-          <div className="mt-4 flex justify-center gap-2">
-            {unitFilter !== 'ALL' && (
-              <button
-                type="button"
-                onClick={() => setUnitFilter('ALL')}
-                className="px-4 py-2 rounded-xl border text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
-              >
-                Show All Units
-              </button>
-            )}
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="px-4 py-2 rounded-xl border text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
-              >
-                Clear Search
-              </button>
-            )}
-          </div>
-        </div>
+          }
+        >
+          <FlashcardDrill unitFilter={unitFilter} onClose={() => setViewMode('handbook')} />
+        </Suspense>
       ) : (
-        <div className="grid grid-cols-1 gap-4">
-          {displayedEntries.map(({ mod, card }) => {
-            const units = Array.isArray(card.units) && card.units.length > 0 ? card.units : ALL_UNITS;
-            const isAllUnits = units.length === 3;
-
-            return (
-              <article
-                id={`brief-${card.id}`}
-                key={`${mod.id}-${card.id}`}
-                className="scroll-mt-24 print-avoid-break rounded-2xl border p-5 sm:p-6 bg-white border-slate-200/90 shadow-sm dark:bg-[#1b1f26] dark:border-zinc-800/90 space-y-3.5"
-              >
-                {trimmedQuery && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-zinc-800/80 no-print">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
-                      {mod.partLabel}
+        <>
+          {/* Active Module Banner + Quick Jump Pills */}
+          {!isCrossModuleView && (
+            <div className="rounded-2xl border p-5 sm:p-6 bg-gradient-to-br from-sky-50/90 via-white to-cyan-50/50 border-sky-200/80 dark:from-sky-950/35 dark:via-[#1b1f26] dark:to-[#181b21] dark:border-sky-500/25 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>{activeModule.partLabel}</span>
+                    <span className="text-slate-300 dark:text-zinc-600">•</span>
+                    <span className="font-mono">
+                      {displayedEntries.length} Topic{displayedEntries.length === 1 ? '' : 's'}
+                      {unitFilter !== 'ALL' ? ` (${unitFilter})` : ''}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectModule(mod.id);
-                        setSearchQuery('');
-                      }}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-600 dark:text-sky-300 dark:hover:text-sky-200 cursor-pointer"
-                    >
-                      <span>Open {mod.id}</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
+                    <span className="text-slate-300 dark:text-zinc-600">•</span>
+                    <span className="font-mono">{MODULE_COUNTS[activeModule.id] || 0} Bank Qs</span>
                   </div>
-                )}
+                  <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-zinc-100">
+                    {activeModule.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400">
+                    {activeModule.subtitle}
+                  </p>
+                </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                  <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">
-                    {card.title}
-                  </h4>
-                  <div className="flex flex-wrap items-center gap-1.5 self-start shrink-0">
-                    {isAllUnits ? (
-                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border bg-slate-50 text-slate-600 border-slate-200 dark:bg-[#242933] dark:text-zinc-300 dark:border-zinc-700">
-                        ALL UNITS
-                      </span>
-                    ) : (
-                      units.map((u) => (
-                        <span
-                          key={u}
-                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${unitBadgeTone(u)}`}
-                        >
-                          {u}
-                        </span>
-                      ))
-                    )}
-                    <span className="inline-flex items-center text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-500/12 dark:text-sky-300 dark:border-sky-500/25">
-                      {card.reference}
-                    </span>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0 no-print">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-colors bg-white border-slate-300 text-slate-700 hover:bg-slate-50 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print / PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onPracticeModule(activeModule.id)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-sm shadow-sky-600/20 transition-all cursor-pointer"
+                  >
+                    <span>Practice This Module</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {displayedEntries.length > 1 && (
+                <div className="pt-3.5 border-t border-sky-200/70 dark:border-sky-500/20 no-print">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2">
+                    <Hash className="w-3 h-3" />
+                    <span>Quick Jump</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {displayedEntries.map(({ card }) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => handleJumpToCard(card.id)}
+                        className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors bg-white/85 border-slate-200/90 text-slate-700 hover:border-sky-400 hover:text-sky-700 hover:bg-sky-50 dark:bg-[#1f242d] dark:border-zinc-700/80 dark:text-zinc-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300 cursor-pointer"
+                      >
+                        {shortJumpLabel(card.title)}
+                      </button>
+                    ))}
                   </div>
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* Cards Grid */}
+          {displayedEntries.length === 0 ? (
+            <div className="rounded-2xl border p-8 text-center bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+              <p className="text-sm font-semibold text-slate-700 dark:text-zinc-200">
+                {savedOnly
+                  ? 'No bookmarked MATS Brief topics yet.'
+                  : 'No brief topics match the current search or unit filter.'}
+              </p>
+              <p className="text-xs mt-1 text-slate-500 dark:text-zinc-400">
+                {savedOnly
+                  ? 'Click the star icon (★) on any MATS Brief card to save quick references here.'
+                  : 'Try switching to All Units or searching "FL200", "RCF", "RRSM", or "ACAS".'}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {savedOnly && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleSavedOnly?.()}
+                    className="px-4 py-2 rounded-xl border text-xs font-semibold bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-300 cursor-pointer"
+                  >
+                    Show All Topics
+                  </button>
+                )}
+                {unitFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setUnitFilter('ALL')}
+                    className="px-4 py-2 rounded-xl border text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
+                  >
+                    Show All Units
+                  </button>
+                )}
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="px-4 py-2 rounded-xl border text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-200 cursor-pointer"
+                  >
+                    Clear Search
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4">
+              {displayedEntries.map(({ mod, card }) => {
+                const units =
+                  Array.isArray(card.units) && card.units.length > 0 ? card.units : ALL_UNITS;
+                const isAllUnits = units.length === 3;
+                const isBookmarked = bookmarkSet.has(card.id);
+
+                return (
+                  <article
+                    id={`brief-${card.id}`}
+                    key={`${mod.id}-${card.id}`}
+                    className="scroll-mt-24 print-avoid-break rounded-2xl border p-5 sm:p-6 bg-white border-slate-200/90 shadow-sm dark:bg-[#1b1f26] dark:border-zinc-800/90 space-y-3.5"
+                  >
+                    {isCrossModuleView && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-zinc-800/80 no-print">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
+                          {mod.partLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectModule(mod.id);
+                            if (trimmedQuery) setSearchQuery('');
+                            if (savedOnly) onToggleSavedOnly?.();
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-600 dark:text-sky-300 dark:hover:text-sky-200 cursor-pointer"
+                        >
+                          <span>Open {mod.id}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                      <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">
+                        {card.title}
+                      </h4>
+                      <div className="flex flex-wrap items-center gap-1.5 self-start shrink-0">
+                        {isAllUnits ? (
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border bg-slate-50 text-slate-600 border-slate-200 dark:bg-[#242933] dark:text-zinc-300 dark:border-zinc-700">
+                            ALL UNITS
+                          </span>
+                        ) : (
+                          units.map((u) => (
+                            <span
+                              key={u}
+                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${unitBadgeTone(u)}`}
+                            >
+                              {u}
+                            </span>
+                          ))
+                        )}
+                        <span className="inline-flex items-center text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-sky-500/12 dark:text-sky-300 dark:border-sky-500/25">
+                          {card.reference}
+                        </span>
+                        <button
+                          type="button"
+                          aria-pressed={isBookmarked}
+                          aria-label={isBookmarked ? `Remove bookmark for ${card.title}` : `Bookmark ${card.title}`}
+                          title={isBookmarked ? 'Hapus dari Saved' : 'Simpan ke Saved'}
+                          onClick={() => onToggleBriefBookmark?.(card.id)}
+                          className={`no-print p-1 rounded-lg border transition-colors cursor-pointer ${
+                            isBookmarked
+                              ? 'bg-amber-50 border-amber-300 text-amber-500 dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-300'
+                              : 'bg-white border-slate-200 text-slate-400 hover:text-amber-500 hover:border-amber-300 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-500 dark:hover:text-amber-300'
+                          }`}
+                        >
+                          <Star className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+                        </button>
+                      </div>
+                    </div>
 
                 {card.summary && (
                   <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-zinc-300">
@@ -522,7 +623,9 @@ export default function MatsBrief({
               </article>
             );
           })}
-        </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

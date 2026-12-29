@@ -32,6 +32,17 @@ import {
   saveExamCuePreference,
   unlockExamCueAudio,
 } from './utils/examCue.js';
+import {
+  BRIEF_BOOKMARKS_KEY,
+  QUESTION_BOOKMARKS_KEY,
+  LOCAL_EXAM_HISTORY_LIMIT,
+  loadIdList,
+  saveIdList,
+  toggleIdInList,
+  loadLocalExamHistory,
+  saveLocalExamHistory,
+  clearLocalExamHistory,
+} from './utils/localStudy.js';
 import { useTheme } from './hooks/useTheme.js';
 import { usePwaInstall } from './hooks/usePwaInstall.js';
 import Header from './components/Header.jsx';
@@ -43,6 +54,7 @@ const loadExamScreen = () => import('./components/ExamScreen.jsx');
 const loadExamModeShell = () => import('./components/ExamModeShell.jsx');
 const loadExamBriefing = () => import('./components/ExamBriefing.jsx');
 const loadResultsScreen = () => import('./components/ResultsScreen.jsx');
+const loadLocalProgressModal = () => import('./components/LocalProgressModal.jsx');
 
 const InstallModal = lazy(loadInstallModal);
 const QuizScreen = lazy(loadQuizScreen);
@@ -50,17 +62,18 @@ const ExamScreen = lazy(loadExamScreen);
 const ExamModeShell = lazy(loadExamModeShell);
 const ExamBriefing = lazy(loadExamBriefing);
 const ResultsScreen = lazy(loadResultsScreen);
+const LocalProgressModal = lazy(loadLocalProgressModal);
 const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
 
 const CONFIG_STORAGE_KEY = 'ats-sword:config:v1';
 const PARTICIPANT_STORAGE_KEY = 'ats-sword:participant:v1';
-const LOCAL_EXAM_HISTORY_KEY = 'ats-sword:local-exam-history:v1';
 const RECENT_EXAM_IDS_KEY = 'ats-sword:exam-recent-ids:v1';
 const MISTAKE_BANK_KEY = 'ats-sword:mistake-bank:v1';
 const RECENT_EXAM_IDS_CAP = Math.max(0, BANK_TOTAL_COUNT - EXAM_CONFIG.totalQuestions);
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 const VALID_UNIT_IDS = new Set(ATS_UNITS.map((u) => u.id));
 const QUESTION_ID_RE = /^MATS-[A-Z0-9-]+$/;
+const BRIEF_ID_RE = /^[a-z0-9-]+$/;
 
 function exitBrowserFullscreen() {
   try {
@@ -202,18 +215,6 @@ function applyMistakeUpdates(prevIds, outcomes) {
   return Array.from(next);
 }
 
-function appendLocalExamBackup(payload) {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_EXAM_HISTORY_KEY);
-    const existing = raw ? JSON.parse(raw) : [];
-    const list = Array.isArray(existing) ? existing : [];
-    const next = [{ ...payload, savedLocallyAt: new Date().toISOString() }, ...list].slice(0, 20);
-    window.localStorage.setItem(LOCAL_EXAM_HISTORY_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 export default function App() {
   const { darkMode, toggleTheme } = useTheme();
   const {
@@ -229,6 +230,15 @@ export default function App() {
 
   const [homeMode, setHomeMode] = useState('brief'); // 'brief' | 'practice'
   const [briefModuleId, setBriefModuleId] = useState('Part 1');
+  const [briefSavedOnly, setBriefSavedOnly] = useState(false);
+  const [briefBookmarks, setBriefBookmarks] = useState(() =>
+    loadIdList(BRIEF_BOOKMARKS_KEY, BRIEF_ID_RE)
+  );
+  const [questionBookmarks, setQuestionBookmarks] = useState(() =>
+    loadIdList(QUESTION_BOOKMARKS_KEY, QUESTION_ID_RE)
+  );
+  const [localExamHistory, setLocalExamHistory] = useState(loadLocalExamHistory);
+  const [showLocalProgress, setShowLocalProgress] = useState(false);
   const [participant, setParticipant] = useState(loadSavedParticipant);
   const [mistakeIds, setMistakeIds] = useState(loadMistakeIds);
   const [examCueEnabled, setExamCueEnabled] = useState(loadExamCuePreference);
@@ -289,6 +299,14 @@ export default function App() {
       // Ignore storage errors
     }
   }, [mistakeIds]);
+
+  useEffect(() => {
+    saveIdList(BRIEF_BOOKMARKS_KEY, briefBookmarks);
+  }, [briefBookmarks]);
+
+  useEffect(() => {
+    saveIdList(QUESTION_BOOKMARKS_KEY, questionBookmarks);
+  }, [questionBookmarks]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -522,6 +540,41 @@ export default function App() {
     setMistakeIds([]);
   }, []);
 
+  const handleToggleBriefBookmark = useCallback((cardId) => {
+    setBriefBookmarks((prev) => toggleIdInList(prev, cardId));
+  }, []);
+
+  const handleToggleQuestionBookmark = useCallback((questionId) => {
+    setQuestionBookmarks((prev) => toggleIdInList(prev, questionId));
+  }, []);
+
+  const handleStartBookmarkedDrill = useCallback(async () => {
+    if (startingSession || questionBookmarks.length === 0) return;
+    setStartingSession(true);
+    try {
+      const [questionBank] = await Promise.all([loadQuestionBank(), loadQuizScreen()]);
+      const validIds = new Set(questionBank.map((q) => q.id));
+      const prunedIds = questionBookmarks.filter((id) => validIds.has(id));
+      if (prunedIds.length !== questionBookmarks.length) {
+        setQuestionBookmarks(prunedIds);
+      }
+      const idSet = new Set(prunedIds);
+      const drillQuestions = questionBank.filter((q) => idSet.has(q.id));
+      if (drillQuestions.length > 0) {
+        launchPreparedSession(drillQuestions, 'practice');
+      }
+    } catch {
+      setConfigError('Failed to load question bank. Check your connection and try again.');
+    } finally {
+      setStartingSession(false);
+    }
+  }, [startingSession, questionBookmarks, launchPreparedSession]);
+
+  const handleClearLocalExamHistory = useCallback(() => {
+    clearLocalExamHistory();
+    setLocalExamHistory([]);
+  }, []);
+
   const handleSelectPracticeAnswer = useCallback(
     (optIdx, timeSpentMs = 0) => {
       if (isAnswered) return;
@@ -619,10 +672,15 @@ export default function App() {
           answers: compactAnswersForUpload(nextHistory),
         };
 
-        // Update Personal Mistake Bank only after Q50 completion (never mid-exam)
+        // Update Personal Mistake Bank & local history only after Q50 completion (never mid-exam)
         setMistakeIds((prev) => applyMistakeUpdates(prev, nextHistory));
         appendRecentExamIds(nextHistory.map((item) => item.questionId));
-        appendLocalExamBackup(payload);
+        const localRecord = { ...payload, savedLocallyAt: new Date().toISOString() };
+        setLocalExamHistory((prev) => {
+          const next = [localRecord, ...prev].slice(0, LOCAL_EXAM_HISTORY_LIMIT);
+          saveLocalExamHistory(next);
+          return next;
+        });
         exitBrowserFullscreen();
         setFinalElapsedSeconds(elapsedSecs);
         setScreen('results');
@@ -635,6 +693,7 @@ export default function App() {
   const handleOpenModuleBrief = useCallback((id) => {
     setExamError('');
     setConfigError('');
+    setBriefSavedOnly(false);
     setBriefModuleId(id);
     setHomeMode('brief');
     setScreen('welcome');
@@ -904,6 +963,18 @@ export default function App() {
               onPreloadExam={preloadExamAssets}
               onPreloadPractice={preloadPracticeAssets}
               startingSession={startingSession}
+              briefBookmarks={briefBookmarks}
+              onToggleBriefBookmark={handleToggleBriefBookmark}
+              briefSavedOnly={briefSavedOnly}
+              onToggleBriefSavedOnly={() => setBriefSavedOnly((prev) => !prev)}
+              onOpenSavedBrief={() => {
+                setHomeMode('brief');
+                setBriefSavedOnly(true);
+              }}
+              bookmarkedQuestionCount={questionBookmarks.length}
+              onStartBookmarkedDrill={handleStartBookmarkedDrill}
+              localExamHistory={localExamHistory}
+              onOpenLocalProgress={() => setShowLocalProgress(true)}
             />
           )}
 
@@ -926,6 +997,8 @@ export default function App() {
                 elapsedRef={elapsedRef}
                 onSelectAnswer={handleSelectPracticeAnswer}
                 onNextQuestion={handleNextPracticeQuestion}
+                isBookmarked={questionBookmarks.includes(activeQuestions[currentIndex]?.id)}
+                onToggleBookmark={handleToggleQuestionBookmark}
               />
             </Suspense>
           )}
@@ -965,6 +1038,20 @@ export default function App() {
             </Suspense>
           )}
         </main>
+      )}
+
+      {showLocalProgress && (
+        <Suspense fallback={null}>
+          <LocalProgressModal
+            history={localExamHistory}
+            onClose={() => setShowLocalProgress(false)}
+            onClearHistory={handleClearLocalExamHistory}
+            onOpenBriefModule={(modId) => {
+              setShowLocalProgress(false);
+              handleOpenModuleBrief(modId);
+            }}
+          />
+        </Suspense>
       )}
 
       {updateAvailable && !isExamShellOpen && screen !== 'quiz' && (

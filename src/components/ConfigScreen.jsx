@@ -12,6 +12,8 @@ import {
   BookOpen,
   Lock,
   ArrowRight,
+  Star,
+  TrendingUp,
 } from 'lucide-react';
 import {
   MATS_METADATA,
@@ -19,8 +21,10 @@ import {
   MODULE_PRESETS,
   DIFFICULTY_LEVELS,
   SESSION_SIZE_OPTIONS,
+  EXAM_CONFIG,
 } from '../data/modules.js';
 import { MODULE_COUNTS, MODULE_AMENDMENT_COUNTS, AMENDMENT_2026_COUNT } from '../data/bankStats.js';
+import { summarizeLocalExamHistory } from '../utils/localStudy.js';
 
 const MatsBrief = lazy(() => import('./MatsBrief.jsx'));
 
@@ -176,8 +180,21 @@ export default function ConfigScreen({
   onPreloadExam,
   onPreloadPractice,
   startingSession = false,
+  briefBookmarks = [],
+  onToggleBriefBookmark,
+  briefSavedOnly = false,
+  onToggleBriefSavedOnly,
+  onOpenSavedBrief,
+  bookmarkedQuestionCount = 0,
+  onStartBookmarkedDrill,
+  localExamHistory = [],
+  onOpenLocalProgress,
 }) {
   const activeCount = allocationPreview.activeModules.length;
+  const localProgressSummary = summarizeLocalExamHistory(
+    localExamHistory,
+    EXAM_CONFIG.passingScorePct
+  );
 
   return (
     <div className="space-y-7">
@@ -298,6 +315,45 @@ export default function ConfigScreen({
         </button>
       </div>
 
+      {/* Compact Study Utilities Strip (Local-only progress & bookmarks) */}
+      <div className="flex flex-wrap items-center justify-center gap-2 max-w-4xl mx-auto">
+        <button
+          type="button"
+          onClick={onOpenLocalProgress}
+          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-semibold transition-colors bg-white border-slate-200/90 text-slate-700 hover:border-sky-300 hover:bg-sky-50/70 dark:bg-[#1b1f26] dark:border-zinc-800 dark:text-zinc-200 dark:hover:border-sky-500/40 cursor-pointer"
+        >
+          <TrendingUp className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+          <span>
+            {localProgressSummary.totalAttempts > 0
+              ? `Progres Saya • ${localProgressSummary.totalAttempts} Ujian • Terbaik ${localProgressSummary.bestScorePct}%`
+              : 'Progres Saya (Lokal)'}
+          </span>
+        </button>
+
+        {briefBookmarks.length > 0 && (
+          <button
+            type="button"
+            onClick={onOpenSavedBrief}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors bg-amber-50/90 border-amber-200/90 text-amber-800 hover:bg-amber-100/80 dark:bg-amber-500/12 dark:border-amber-500/35 dark:text-amber-300 dark:hover:bg-amber-500/20 cursor-pointer"
+          >
+            <Star className="w-3.5 h-3.5 fill-current" />
+            <span>Brief ({briefBookmarks.length})</span>
+          </button>
+        )}
+
+        {bookmarkedQuestionCount > 0 && (
+          <button
+            type="button"
+            disabled={startingSession}
+            onClick={onStartBookmarkedDrill}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors bg-amber-50/90 border-amber-200/90 text-amber-800 hover:bg-amber-100/80 dark:bg-amber-500/12 dark:border-amber-500/35 dark:text-amber-300 dark:hover:bg-amber-500/20 cursor-pointer disabled:opacity-60"
+          >
+            <Star className="w-3.5 h-3.5 fill-current" />
+            <span>Soal Ditandai ({bookmarkedQuestionCount})</span>
+          </button>
+        )}
+      </div>
+
       {/* MATS BRIEF PANEL (Default Home Tab) */}
       {homeMode === 'brief' && (
         <Suspense
@@ -311,6 +367,10 @@ export default function ConfigScreen({
             activeModuleId={briefModuleId}
             onSelectModule={onSelectBriefModule}
             onPracticeModule={onPracticeSingleModule}
+            briefBookmarks={briefBookmarks}
+            onToggleBriefBookmark={onToggleBriefBookmark}
+            savedOnly={briefSavedOnly}
+            onToggleSavedOnly={onToggleBriefSavedOnly}
           />
         </Suspense>
       )}
@@ -407,6 +467,34 @@ export default function ConfigScreen({
                   Clear
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Bookmarked Practice Questions Strip */}
+          {bookmarkedQuestionCount > 0 && (
+            <div className="mb-5 p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50/75 border-amber-200/90 dark:bg-amber-950/20 dark:border-amber-500/35">
+              <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+                <Star className="w-4 h-4 text-amber-500 fill-current shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  <strong>Soal Ditandai:</strong> {bookmarkedQuestionCount} bookmarked question
+                  {bookmarkedQuestionCount === 1 ? '' : 's'} saved on this device.
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={startingSession}
+                onMouseEnter={() => onPreloadPractice?.()}
+                onFocus={() => onPreloadPractice?.()}
+                onClick={onStartBookmarkedDrill}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-60 disabled:cursor-wait"
+              >
+                <Play className="w-3 h-3 fill-current" />
+                <span>
+                  {startingSession
+                    ? 'Loading...'
+                    : `Drill Bookmarked (${bookmarkedQuestionCount} Qs)`}
+                </span>
+              </button>
             </div>
           )}
 

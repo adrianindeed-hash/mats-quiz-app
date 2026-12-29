@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Layers, BookOpen, CheckCircle2, XCircle, ChevronRight, Sparkles, Pause } from 'lucide-react';
+import {
+  Layers,
+  BookOpen,
+  CheckCircle2,
+  XCircle,
+  ChevronRight,
+  Sparkles,
+  Pause,
+  Star,
+} from 'lucide-react';
 import QuizTimer from './QuizTimer.jsx';
 import { getDifficultyBadgeClass } from '../utils/quiz.js';
 
@@ -55,6 +64,8 @@ export default function QuizScreen({
   elapsedRef,
   onSelectAnswer,
   onNextQuestion,
+  isBookmarked = false,
+  onToggleBookmark,
 }) {
   const currentQuestion = activeQuestions[currentIndex];
   const questionStartedAtRef = useRef(0);
@@ -133,10 +144,25 @@ export default function QuizScreen({
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">
               Score: <strong className="text-emerald-600 dark:text-emerald-400">{score}</strong>
             </span>
+            <button
+              type="button"
+              aria-pressed={isBookmarked}
+              aria-label={isBookmarked ? 'Remove question bookmark' : 'Bookmark question'}
+              title={isBookmarked ? 'Hapus tanda soal' : 'Tandai soal'}
+              onClick={() => onToggleBookmark?.(currentQuestion.id)}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                isBookmarked
+                  ? 'bg-amber-50 border-amber-300 text-amber-700 dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-300'
+                  : 'bg-white border-slate-200 text-slate-500 hover:border-amber-300 hover:text-amber-600 dark:bg-[#222730] dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-amber-300'
+              }`}
+            >
+              <Star className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+              <span className="hidden sm:inline">{isBookmarked ? 'Ditandai' : 'Tandai'}</span>
+            </button>
             <QuizTimer sessionKey={sessionKey} elapsedRef={elapsedRef} />
           </div>
         </div>

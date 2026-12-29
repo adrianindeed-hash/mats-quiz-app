@@ -6,15 +6,18 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 
 ## Fitur Utama
 
-### 1. MATS Brief (Default Landing • 73 Topik Handbook & Tabel Referensi — ICAO Aviation English)
+### 1. MATS Brief (Default Landing • 73 Topik Handbook & 30 Flashcard Kilat — ICAO Aviation English)
 - Tab utama pertama yang dimuat secara *lazy* (`React.lazy`) berisi **73 kartu materi padat & tabel cepat** di seluruh **7 modul MATS** (`Part 1: 8`, `Part 2: 9`, `Vol. I: 8`, `Vol. II: 14`, `Vol. III: 11`, `Vol. IV: 11`, `Vol. V: 12`), mencakup materi inti ATC yang diujikan maupun referensi operasional penting lintas unit.
+- **Flashcard Kilat (`30` kartu refleks 3D flip):** Toggle cepat di dalam `MATS Brief` (selaras dengan filter unit `TWR / APP / ACC` + filter modul + acak), dengan tombol & pintasan keyboard **`Space`** (balik kartu), **`Ulangi` (`←`/`1`)**, dan **`Sudah Hafal` (`→`/`2`)**.
+- **Bookmark `★` & Filter `Saved`:** Simpan topik favorit langsung di kartu `MATS Brief` dan tampilkan lintas 7 modul lewat tombol **`Saved (N)`**.
 - **Filter Relevansi Unit (`All Units / TWR / APP / ACC`)** dan **Quick Jump Pills** untuk melompat cepat ke topik dalam modul aktif.
 - **Quick Search** lintas semua modul dengan lencana jumlah kecocokan, visualisasi **ATC Light Signals** (`Fig. 6-2` & `Fig. 6-3`), tabel **AFTN Designators**, **16 ATS Message Codes**, **Units of Measurement**, **RRSM Matrix**, **Airspace A–G**, **VSM**, **FPS Colours & Annotations (App. 8)**, **Indonesian Cruising Levels (App. 10)**, tombol **`Practice This Module`**, dan **`Print / PDF`**.
 
-### 2. Practice Mode (Auto-Balanced 100% Sliders, Unit Presets & Personal Mistake Bank)
+### 2. Practice Mode (Auto-Balanced 100% Sliders, Unit Presets, Mistake Bank & Bookmarks)
 - **Coupled 100%-Invariant Sliders:** Menaikkan bobot salah satu modul otomatis menurunkan modul aktif lain secara proporsional sehingga total selalu tepat **100%**. Jika hanya 1 modul aktif, slider terkunci di `100%`.
 - **Preset Dokumen & Unit Rating ATC:** Selain `All MATS (7)`, `Part 3 Only (Vol. I–V)`, `Ops Core (Vol. II–V)`, dan `Equal Split`, tersedia preset operasional **`TWR Focus`**, **`APP Focus`**, dan **`ACC Focus`**.
-- **Personal Mistake Bank (Lokal):** Soal yang pernah salah tersimpan lokal di perangkat (`ats-sword:mistake-bank:v1`) dan dapat dilatih ulang lewat tombol **`Drill Mistakes`**. Soal otomatis keluar dari daftar saat berhasil dijawab benar.
+- **Personal Mistake Bank & Bookmark Soal `★` (Lokal):** Soal yang pernah salah tersimpan lokal (`ats-sword:mistake-bank:v1`) dan soal dapat ditandai saat latihan dengan tombol **`★ Tandai`** (`ats-sword:question-bookmarks:v1`) untuk diulang via **`Drill Mistakes`** atau **`Drill Bookmarked`**.
+- **Progres Saya (Lokal di Perangkat):** Ringkasan riwayat ujian pribadi (`ats-sword:local-exam-history:v1`) menampilkan grafik tren skor hingga 10 percobaan terakhir, rata-rata waktu jawab, dan 3 modul paling sering salah dengan pintasan `Review di Brief →`.
 - Tombol pintas **`Brief`** di setiap kartu modul untuk langsung membuka ringkasan **MATS Brief** modul terkait.
 - Filter tingkat kesulitan (`All Levels`, `Easy`, `Medium`, `Hard`), filter **Apr/Aug 2026 Amendments Only** (30 soal), pilihan sesi `10 / 20 / 30 / 50 / 100`, toggle **Auto-Advance (5s)**, dan pintasan keyboard (`A–D` / `1–4`, `Enter` / `→`).
 
@@ -39,9 +42,9 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
   - Kolom **`Attempt #`** & **`Tab Switch`** di tabel peserta, modal detail jawaban lengkap dengan pembahasan, **Hapus Batch (checkbox)**, **Print / PDF**, **Export CSV**, dan **Export JSON**.
 
 ### 5. PWA, Keamanan & Dark Mode
-- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-11`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
-- Header CSP ketat (`object-src 'none'`, `upgrade-insecure-requests`) & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
-- Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `ExamModeShell`, `ExamBriefing`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-12`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
+- Header CSP ketat (`object-src 'none'`, `upgrade-insecure-requests`), `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json), serta **Vercel Firewall aktif** (1 aturan terpadu batas Hobby: `30 req / 1 mnt` per IP, `HTTP 429` pada `/api/exam-results`).
+- Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `FlashcardDrill`, `LocalProgressModal`, `ExamModeShell`, `ExamBriefing`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
 - Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman via [`public/theme-init.js`](public/theme-init.js).
 
 ## Bank Soal 100 Pertanyaan Inti (ATC & AirNav Indonesia)
@@ -67,12 +70,12 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 │   └── examServer.js          # Validasi, origin check, timing-safe auth, attempt numbering, agregasi & batch safety
 ├── public/                    # Ikon PWA SVG/PNG, og-image.png, theme-init.js, manifest.json, sw.js
 ├── src/
-│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), ExamModeShell (lazy), ExamBriefing (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal (lazy)
-│   ├── data/                  # modules.js, bankStats.js, loadQuestionBank.js, brief.js (73 cards), part1–2, part3Vol1–5, index.js
+│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), FlashcardDrill (lazy), LocalProgressModal (lazy), ExamModeShell (lazy), ExamBriefing (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal (lazy)
+│   ├── data/                  # modules.js, bankStats.js, loadQuestionBank.js, brief.js (73 cards), flashcards.js (30 cards), part1–2, part3Vol1–5, index.js
 │   ├── hooks/                 # useTheme.js, usePwaInstall.js
-│   ├── utils/                 # quiz.js (balanced sliders, double-stratified anti-repeat exam, analytics, CSV), examCue.js, examSync.js
+│   ├── utils/                 # quiz.js (balanced sliders, double-stratified anti-repeat exam, analytics, CSV), localStudy.js (bookmarks & local exam history), examCue.js, examSync.js
 │   ├── App.jsx
-│   ├── index.css              # Tailwind v4 Dark Mode + exam entrance animations + @media print rules
+│   ├── index.css              # Tailwind v4 Dark Mode + exam & 3D flashcard animations + @media print rules
 │   └── main.jsx               # Entry point + @vercel/analytics (prod only)
 ├── tests/
 │   ├── examApi.test.js

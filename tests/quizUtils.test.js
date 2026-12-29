@@ -33,6 +33,10 @@ import {
   triggerUrgentCue,
   unlockExamCueAudio,
 } from '../src/utils/examCue.js';
+import {
+  toggleIdInList,
+  summarizeLocalExamHistory,
+} from '../src/utils/localStudy.js';
 
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 
@@ -609,6 +613,110 @@ describe('Quiz utility functions', () => {
       expect(() => unlockExamCueAudio()).not.toThrow();
       expect(() => triggerUrgentCue(3)).not.toThrow();
       expect(() => triggerUrgentCue(1)).not.toThrow();
+    });
+  });
+
+  describe('localStudy utilities', () => {
+    it('toggles, deduplicates, and ignores invalid IDs in toggleIdInList', () => {
+      expect(toggleIdInList([], 'p1-verbs')).toEqual(['p1-verbs']);
+      expect(toggleIdInList(['p1-verbs', 'p2-areas'], 'v5-app10')).toEqual([
+        'v5-app10',
+        'p1-verbs',
+        'p2-areas',
+      ]);
+      expect(toggleIdInList(['p1-verbs', 'p2-areas', 'p1-verbs'], 'p1-verbs')).toEqual([
+        'p2-areas',
+      ]);
+      expect(toggleIdInList(['p1-verbs'], '')).toEqual(['p1-verbs']);
+    });
+
+    it('summarizes empty local exam history safely', () => {
+      expect(summarizeLocalExamHistory([])).toEqual({
+        totalAttempts: 0,
+        passCount: 0,
+        passRatePct: 0,
+        latestScorePct: null,
+        previousScorePct: null,
+        trendDeltaPct: null,
+        bestScorePct: null,
+        avgScorePct: 0,
+        avgTimeMs: 0,
+        recentTrend: [],
+        topWeakModules: [],
+      });
+    });
+
+    it('computes single-attempt and multi-attempt trend delta, chronological bars, and top weak modules', () => {
+      const single = summarizeLocalExamHistory([
+        {
+          clientSubmissionId: 'a1',
+          savedLocallyAt: '2026-12-28T10:00:00.000Z',
+          unit: 'TWR',
+          score: 40,
+          totalQuestions: 50,
+          avgTimeMs: 6000,
+          moduleBreakdown: [{ id: 'Vol. III', shortLabel: 'Vol. III', wrong: 3, total: 9 }],
+        },
+      ]);
+      expect(single.totalAttempts).toBe(1);
+      expect(single.latestScorePct).toBe(80);
+      expect(single.previousScorePct).toBeNull();
+      expect(single.trendDeltaPct).toBeNull();
+      expect(single.passCount).toBe(1);
+
+      // Stored newest-first
+      const multi = summarizeLocalExamHistory([
+        {
+          clientSubmissionId: 'a3',
+          savedLocallyAt: '2026-12-29T12:00:00.000Z',
+          unit: 'APP',
+          score: 42,
+          totalQuestions: 50,
+          avgTimeMs: 5000,
+          moduleBreakdown: [
+            { id: 'Vol. II', shortLabel: 'Vol. II', wrong: 4, total: 12 },
+            { id: 'Vol. IV', shortLabel: 'Vol. IV', wrong: 2, total: 8 },
+          ],
+        },
+        {
+          clientSubmissionId: 'a2',
+          savedLocallyAt: '2026-12-28T12:00:00.000Z',
+          unit: 'APP',
+          score: 35,
+          totalQuestions: 50,
+          avgTimeMs: 7000,
+          moduleBreakdown: [
+            { id: 'Vol. II', shortLabel: 'Vol. II', wrong: 5, total: 12 },
+            { id: 'Vol. V', shortLabel: 'Vol. V', wrong: 3, total: 9 },
+          ],
+        },
+        {
+          clientSubmissionId: 'a1',
+          savedLocallyAt: '2026-12-27T12:00:00.000Z',
+          unit: 'TWR',
+          score: 31,
+          totalQuestions: 50,
+          avgTimeMs: 6000,
+          moduleBreakdown: [{ id: 'Vol. III', shortLabel: 'Vol. III', wrong: 4, total: 9 }],
+        },
+      ]);
+
+      expect(multi.totalAttempts).toBe(3);
+      expect(multi.passCount).toBe(1);
+      expect(multi.passRatePct).toBe(33);
+      expect(multi.bestScorePct).toBe(84);
+      expect(multi.latestScorePct).toBe(84);
+      expect(multi.previousScorePct).toBe(70);
+      expect(multi.trendDeltaPct).toBe(14);
+      expect(multi.avgScorePct).toBe(72);
+      expect(multi.avgTimeMs).toBe(6000);
+      expect(multi.recentTrend.map((r) => r.label)).toEqual(['#1', '#2', '#3']);
+      expect(multi.recentTrend.map((r) => r.scorePct)).toEqual([62, 70, 84]);
+      expect(multi.topWeakModules.map((m) => [m.id, m.wrong])).toEqual([
+        ['Vol. II', 9],
+        ['Vol. III', 4],
+        ['Vol. V', 3],
+      ]);
     });
   });
 });

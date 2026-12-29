@@ -99,6 +99,32 @@
   animation: exam-sweep 750ms ease-out forwards;
 }
 
+.flashcard-scene {
+  perspective: 1200px;
+}
+
+.flashcard-inner {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flashcard-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flashcard-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flashcard-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-exam-shell,
   .animate-exam-rule,
@@ -106,5 +132,9 @@
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
+  }
+
+  .flashcard-inner {
+    transition: none !important;
   }
 }

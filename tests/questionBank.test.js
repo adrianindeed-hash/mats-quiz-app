@@ -7,6 +7,7 @@ import {
 } from '../src/data/index.js';
 import { MATS_MODULES } from '../src/data/modules.js';
 import { MATS_BRIEF_MODULES } from '../src/data/brief.js';
+import { MATS_FLASHCARDS } from '../src/data/flashcards.js';
 import {
   AMENDMENT_2026_COUNT as STATIC_AMDT_COUNT,
   BANK_TOTAL_COUNT,
@@ -270,5 +271,30 @@ describe('MATS August 2026 Question Bank Integrity', () => {
         });
       }
     }
+  });
+
+  it('provides 30 unique MATS Flashcards covering all 7 modules with valid units', () => {
+    expect(MATS_FLASHCARDS).toHaveLength(30);
+    const validUnits = new Set(['TWR', 'APP', 'ACC']);
+    const seenIds = new Set();
+    const seenModules = new Set();
+
+    for (const card of MATS_FLASHCARDS) {
+      expect(card.id.trim().length).toBeGreaterThan(0);
+      expect(seenIds.has(card.id), `Duplicate flashcard ID: ${card.id}`).toBe(false);
+      seenIds.add(card.id);
+      expect(EXPECTED_MODULE_IDS).toContain(card.module);
+      seenModules.add(card.module);
+      expect(Array.isArray(card.units) && card.units.length > 0).toBe(true);
+      for (const u of card.units) {
+        expect(validUnits.has(u), `Invalid unit "${u}" on flashcard ${card.id}`).toBe(true);
+      }
+      expect(card.category.trim().length).toBeGreaterThan(0);
+      expect(card.front.trim().length).toBeGreaterThan(0);
+      expect(card.back.trim().length).toBeGreaterThan(0);
+      expect(card.reference.trim().length).toBeGreaterThan(0);
+    }
+
+    expect(seenModules.size).toBe(EXPECTED_MODULE_IDS.length);
   });
 });
