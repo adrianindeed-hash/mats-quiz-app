@@ -22,7 +22,7 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 - **Ruang Ujian Fokus (`ExamModeShell`):** Saat masuk ke **Exam Mode**, navigasi utama & tab disembunyikan dan berganti ke bar atas minimalis (**`← Keluar Mode Ujian`** di kiri atas, badge **`EXAM MODE • BLIND ASSESSMENT`** di tengah, serta toggle **Dark/Light** dan **Fullscreen opsional** di kanan atas jika didukung browser).
 - **Briefing Aturan & Persetujuan (`ExamBriefing`):** Menampilkan 4 kartu aturan ujian beranimasi, input identitas peserta (**Nama Lengkap**, **Unit Dinas** `TWR`/`APP`/`ACC`, opsional **Cabang / Lokasi**), toggle **Audio/Haptic Cue** halus *(default OFF)*, serta checkbox persetujuan wajib **`"Saya siap & memahami aturan ujian"`** sebelum tombol **`Mulai Ujian`** aktif.
 - **Layar Siap-Siap (`3-2-1` Countdown):** Sebelum timer 15 detik Soal #1 berjalan, tampil hitung mundur 3 detik dengan tombol **`Mulai Sekarang`** (`Enter` / `Space`) sehingga peserta tidak kehilangan detik awal.
-- **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 5`, `Part 2: 6`, `Vol. I: 6`, `Vol. II: 10`, `Vol. III: 8`, `Vol. IV: 7`, `Vol. V: 8`) **dan** proporsi tingkat kesulitan (`Easy: 21`, `Medium: 21`, `Hard: 8`), dengan **Anti-Repeat Memory** (`localStorage`, kapasitas 50 soal terakhir — 2× ujian berturut-turut mencakup seluruh 100 soal unik).
+- **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 3`, `Part 2: 3`, `Vol. I: 6`, `Vol. II: 12`, `Vol. III: 9`, `Vol. IV: 8`, `Vol. V: 9`) **dan** proporsi tingkat kesulitan (`Easy: 21`, `Medium: 21`, `Hard: 8`), dengan **Anti-Repeat Memory** (`localStorage`, kapasitas 50 soal terakhir memprioritaskan soal yang belum pernah muncul).
 - **Blind Scoring & Proteksi Ujian:** Tidak ada tombol unduh kunci jawaban di header peserta; klik jawaban langsung mengunci secara netral; seleksi teks, copy, dan context-menu dinonaktifkan; peringatan `beforeunload` dan konfirmasi keluar mencegah kehilangan progres tak sengaja; perpindahan tab/aplikasi dicatat secara senyap setelah hitung mundur selesai.
 - **Hasil, Learning Loop & Cetak PDF:** Skor, status lulus (≥75%), timeout, rata-rata waktu jawab, **akurasi per tingkat kesulitan (`Easy / Medium / Hard`)**, sorotan **Part/Volume dengan kesalahan terbanyak** lengkap dengan tombol 1-klik **`Review [Modul] in MATS Brief`**, pintasan `Brief →` di setiap kartu modul yang salah, review referensi klausul MATS, serta tombol **Print / PDF**.
 - **Silent Cloud Auto-Save:** Hasil dikirim diam-diam ke **Vercel Private Blob** via `fetch(..., { keepalive: true })` dengan antrean retry offline (`localStorage`) dan `clientSubmissionId` idempoten (tanpa notifikasi UI kepada peserta).
@@ -39,7 +39,7 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
   - Kolom **`Attempt #`** & **`Tab Switch`** di tabel peserta, modal detail jawaban lengkap dengan pembahasan, **Hapus Batch (checkbox)**, **Print / PDF**, **Export CSV**, dan **Export JSON**.
 
 ### 5. PWA, Keamanan & Dark Mode
-- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-10`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-11`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
 - Header CSP ketat (`object-src 'none'`, `upgrade-insecure-requests`) & `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json).
 - Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `ExamModeShell`, `ExamBriefing`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
 - Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman via [`public/theme-init.js`](public/theme-init.js).
@@ -48,13 +48,13 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 
 | Modul | Jumlah Soal | Easy | Medium | Hard | Kuota Ujian (50Q) |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| Part 1 | 10 | 4 | 4 | 2 | 5 |
-| Part 2 | 12 | 6 | 4 | 2 | 6 |
+| Part 1 | 10 | 4 | 4 | 2 | 3 |
+| Part 2 | 12 | 6 | 4 | 2 | 3 |
 | Part 3 • Vol. I | 12 | 4 | 6 | 2 | 6 |
-| Part 3 • Vol. II | 20 | 8 | 8 | 4 | 10 |
-| Part 3 • Vol. III | 16 | 7 | 7 | 2 | 8 |
-| Part 3 • Vol. IV | 14 | 6 | 6 | 2 | 7 |
-| Part 3 • Vol. V | 16 | 7 | 7 | 2 | 8 |
+| Part 3 • Vol. II | 20 | 8 | 8 | 4 | 12 |
+| Part 3 • Vol. III | 16 | 7 | 7 | 2 | 9 |
+| Part 3 • Vol. IV | 14 | 6 | 6 | 2 | 8 |
+| Part 3 • Vol. V | 16 | 7 | 7 | 2 | 9 |
 | **Total** | **100** | **42** | **42** | **16** | **50** (`21/21/8`) |
 
 ## Arsitektur Proyek

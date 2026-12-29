@@ -246,13 +246,13 @@ export const EXAM_CONFIG = {
 };
 
 export const EXAM_STRATIFIED_QUOTAS = {
-  'Part 1': 5,
-  'Part 2': 6,
+  'Part 1': 3,
+  'Part 2': 3,
   'Vol. I': 6,
-  'Vol. II': 10,
-  'Vol. III': 8,
-  'Vol. IV': 7,
-  'Vol. V': 8,
+  'Vol. II': 12,
+  'Vol. III': 9,
+  'Vol. IV': 8,
+  'Vol. V': 9,
 };
 
 export const EXAM_DIFFICULTY_TARGETS = {
