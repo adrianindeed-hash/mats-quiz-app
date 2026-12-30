@@ -10,10 +10,12 @@ import {
   MODULE_PRESETS,
 } from '../src/data/modules.js';
 import {
+  buildSpeedSprintQuestions,
   buildStratifiedExamQuestions,
   buildUniqueQuestionBank,
   computeAllocation,
   computeExamAnalytics,
+  computeStreakStats,
   distributeEqually,
   ensureBalancedWeights,
   filterQuestionPool,
@@ -36,7 +38,15 @@ import {
 import {
   toggleIdInList,
   summarizeLocalExamHistory,
+  updateSprintBest,
 } from '../src/utils/localStudy.js';
+import { getModuleTheme, MODULE_THEMES } from '../src/utils/moduleTheme.js';
+import {
+  loadPracticeSfxPreference,
+  playCompleteSfx,
+  playCorrectSfx,
+  playWrongSfx,
+} from '../src/utils/soundFx.js';
 
 const MODULE_IDS = MATS_MODULES.map((m) => m.id);
 
@@ -717,6 +727,96 @@ describe('Quiz utility functions', () => {
         ['Vol. III', 4],
         ['Vol. V', 3],
       ]);
+    });
+  });
+
+  describe('getGradeInfo tiers, streaks, Speed Sprint, moduleTheme & soundFx', () => {
+    it('returns ATC Proficiency tier metadata alongside existing label strings', () => {
+      const senior = getGradeInfo(95);
+      expect(senior.tierTitle).toBe('Senior Check Controller');
+      expect(senior.passed).toBe(true);
+      expect(senior.ringStart).toMatch(/^#[0-9a-f]{6}$/i);
+
+      const proficient = getGradeInfo(75);
+      expect(proficient.tierTitle).toBe('Cleared for Ops • Proficient');
+      expect(proficient.passed).toBe(true);
+
+      const review = getGradeInfo(60);
+      expect(review.tierTitle).toBe('Sector Review Advised');
+      expect(review.passed).toBe(false);
+
+      const refresh = getGradeInfo(40);
+      expect(refresh.tierTitle).toBe('MATS Brief Refresh');
+      expect(refresh.passed).toBe(false);
+    });
+
+    it('computes currentStreak and bestStreak accurately including timeout resets', () => {
+      expect(computeStreakStats([])).toEqual({ currentStreak: 0, bestStreak: 0 });
+      expect(
+        computeStreakStats([
+          { isCorrect: true, timedOut: false },
+          { isCorrect: true, timedOut: false },
+          { isCorrect: true, timedOut: false },
+        ])
+      ).toEqual({ currentStreak: 3, bestStreak: 3 });
+
+      expect(
+        computeStreakStats([
+          { isCorrect: true, timedOut: false },
+          { isCorrect: true, timedOut: false },
+          { isCorrect: true, timedOut: false },
+          { isCorrect: false, timedOut: true },
+          { isCorrect: true, timedOut: false },
+          { isCorrect: true, timedOut: false },
+        ])
+      ).toEqual({ currentStreak: 2, bestStreak: 3 });
+    });
+
+    it('builds exact 10 unique Speed Sprint questions covering all 7 MATS modules', () => {
+      const sprint = buildSpeedSprintQuestions(QUESTION_BANK, 10);
+      expect(sprint).toHaveLength(10);
+      expect(new Set(sprint.map((q) => q.id)).size).toBe(10);
+      const coveredModules = new Set(sprint.map((q) => q.module));
+      for (const modId of MODULE_IDS) {
+        expect(coveredModules.has(modId)).toBe(true);
+      }
+    });
+
+    it('tracks Speed Sprint personal best score and streak records cleanly', () => {
+      const first = updateSprintBest(
+        { bestScorePct: 0, bestStreak: 0, attempts: 0 },
+        { scorePct: 70, bestStreak: 4 }
+      );
+      expect(first.next).toEqual({ bestScorePct: 70, bestStreak: 4, attempts: 1 });
+      expect(first.isNewBestScore).toBe(true);
+      expect(first.isNewBestStreak).toBe(true);
+
+      const lower = updateSprintBest(first.next, { scorePct: 60, bestStreak: 2 });
+      expect(lower.next).toEqual({ bestScorePct: 70, bestStreak: 4, attempts: 2 });
+      expect(lower.isNewBestScore).toBe(false);
+      expect(lower.isNewBestStreak).toBe(false);
+
+      const higher = updateSprintBest(lower.next, { scorePct: 90, bestStreak: 7 });
+      expect(higher.next).toEqual({ bestScorePct: 90, bestStreak: 7, attempts: 3 });
+      expect(higher.isNewBestScore).toBe(true);
+      expect(higher.isNewBestStreak).toBe(true);
+    });
+
+    it('assigns distinct color identities to all 7 MATS modules with safe fallback', () => {
+      const keys = MODULE_IDS.map((id) => getModuleTheme(id).key);
+      const hexes = MODULE_IDS.map((id) => getModuleTheme(id).hex);
+      expect(new Set(keys).size).toBe(7);
+      expect(new Set(hexes).size).toBe(7);
+      expect(getModuleTheme('Unknown')).toBe(MODULE_THEMES['Vol. II']);
+    });
+
+    it('runs soundFx helpers safely in headless Node environment', () => {
+      expect(loadPracticeSfxPreference()).toBe(true);
+      expect(() => playCorrectSfx(1)).not.toThrow();
+      expect(() => playCorrectSfx(5)).not.toThrow();
+      expect(() => playWrongSfx()).not.toThrow();
+      expect(() => playCompleteSfx(true)).not.toThrow();
+      expect(() => playCompleteSfx(false)).not.toThrow();
     });
   });
 });

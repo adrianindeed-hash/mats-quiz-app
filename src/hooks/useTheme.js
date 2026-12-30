@@ -1,32 +1,54 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 
 const THEME_STORAGE_KEY = 'ats-sword:theme:v1';
+const VALID_THEMES = ['light', 'dark', 'radar'];
 
-function readInitialDarkMode() {
+function readInitialTheme() {
   try {
-    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return VALID_THEMES.includes(saved) ? saved : 'light';
   } catch {
-    return false;
+    return 'light';
   }
 }
 
 export function useTheme() {
-  const [darkMode, setDarkMode] = useState(readInitialDarkMode);
+  const [theme, setThemeState] = useState(readInitialTheme);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode);
+    const isDark = theme === 'dark' || theme === 'radar';
+    const isRadar = theme === 'radar';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('radar', isRadar);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', darkMode ? '#14171c' : '#0284c7');
+      meta.setAttribute('content', isRadar ? '#061019' : isDark ? '#14171c' : '#0284c7');
     }
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, darkMode ? 'dark' : 'light');
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
       // Ignore storage quota/privacy restrictions
     }
-  }, [darkMode]);
+  }, [theme]);
 
-  const toggleTheme = () => setDarkMode((prev) => !prev);
+  const setTheme = useCallback((nextTheme) => {
+    if (VALID_THEMES.includes(nextTheme)) {
+      setThemeState(nextTheme);
+    }
+  }, []);
 
-  return { darkMode, toggleTheme };
+  const toggleTheme = useCallback(() => {
+    setThemeState((prev) => {
+      const idx = VALID_THEMES.indexOf(prev);
+      return VALID_THEMES[(idx + 1) % VALID_THEMES.length];
+    });
+  }, []);
+
+  return {
+    theme,
+    darkMode: theme !== 'light',
+    radarMode: theme === 'radar',
+    toggleTheme,
+    setTheme,
+  };
 }

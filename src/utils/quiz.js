@@ -159,24 +159,48 @@ export function getGradeInfo(scorePercentage) {
   if (scorePercentage >= 90) {
     return {
       label: 'Distinction (Rating Check Ready)',
-      color: 'text-emerald-700 dark:text-emerald-400',
+      color: 'text-emerald-700 dark:text-emerald-400 radar:text-emerald-300',
+      tierTitle: 'Senior Check Controller',
+      passed: true,
+      ringStart: '#10b981',
+      ringEnd: '#06b6d4',
+      tierBadgeClass:
+        'bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-white shadow-md shadow-emerald-500/25',
     };
   }
   if (scorePercentage >= 75) {
     return {
       label: 'Competent (Meets Evaluation Standard)',
-      color: 'text-sky-700 dark:text-sky-400',
+      color: 'text-sky-700 dark:text-sky-400 radar:text-cyan-300',
+      tierTitle: 'Cleared for Ops • Proficient',
+      passed: true,
+      ringStart: '#0ea5e9',
+      ringEnd: '#6366f1',
+      tierBadgeClass:
+        'bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 text-white shadow-md shadow-sky-500/25',
     };
   }
   if (scorePercentage >= 60) {
     return {
       label: 'Marginal (Further Procedural Review Advised)',
-      color: 'text-amber-700 dark:text-amber-400',
+      color: 'text-amber-700 dark:text-amber-400 radar:text-amber-300',
+      tierTitle: 'Sector Review Advised',
+      passed: false,
+      ringStart: '#f59e0b',
+      ringEnd: '#f97316',
+      tierBadgeClass:
+        'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/25',
     };
   }
   return {
     label: 'Below Passing Standard (<75%)',
-    color: 'text-rose-700 dark:text-rose-400',
+    color: 'text-rose-700 dark:text-rose-400 radar:text-rose-300',
+    tierTitle: 'MATS Brief Refresh',
+    passed: false,
+    ringStart: '#f43f5e',
+    ringEnd: '#ec4899',
+    tierBadgeClass:
+      'bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-md shadow-rose-500/25',
   };
 }
 
@@ -790,3 +814,78 @@ export function exportItemAnalysisCsv(items) {
   URL.revokeObjectURL(url);
 }
 
+export function computeStreakStats(answerHistory) {
+  const list = Array.isArray(answerHistory) ? answerHistory : [];
+  let running = 0;
+  let bestStreak = 0;
+
+  for (const item of list) {
+    if (item?.isCorrect && !item?.timedOut) {
+      running += 1;
+      if (running > bestStreak) {
+        bestStreak = running;
+      }
+    } else {
+      running = 0;
+    }
+  }
+
+  return { currentStreak: running, bestStreak };
+}
+
+const SPRINT_MODULE_ORDER = [
+  'Part 1',
+  'Part 2',
+  'Vol. I',
+  'Vol. II',
+  'Vol. III',
+  'Vol. IV',
+  'Vol. V',
+];
+const SPRINT_OPS_CORE_MODULES = ['Vol. II', 'Vol. III', 'Vol. IV', 'Vol. V'];
+
+export function buildSpeedSprintQuestions(questionBank, totalCount = 10) {
+  const uniqueBank = buildUniqueQuestionBank(Array.isArray(questionBank) ? questionBank : []);
+  const target = Math.min(Math.max(0, Math.round(Number(totalCount) || 10)), uniqueBank.length);
+  if (target === 0) return [];
+
+  const picked = [];
+  const pickedIds = new Set();
+
+  // Pick 1 random question from each of the 7 modules first for full coverage
+  const orderedModules = shuffleArray(SPRINT_MODULE_ORDER);
+  for (const modId of orderedModules) {
+    if (picked.length >= target) break;
+    const candidates = shuffleArray(
+      uniqueBank.filter((q) => q.module === modId && !pickedIds.has(q.id))
+    );
+    if (candidates.length > 0) {
+      picked.push(candidates[0]);
+      pickedIds.add(candidates[0].id);
+    }
+  }
+
+  // Fill remaining slots from Ops Core (Vol. II–V)
+  if (picked.length < target) {
+    const opsCorePool = shuffleArray(
+      uniqueBank.filter((q) => SPRINT_OPS_CORE_MODULES.includes(q.module) && !pickedIds.has(q.id))
+    );
+    for (const q of opsCorePool) {
+      if (picked.length >= target) break;
+      picked.push(q);
+      pickedIds.add(q.id);
+    }
+  }
+
+  // Fallback to any remaining unique questions if Ops Core runs short
+  if (picked.length < target) {
+    const restPool = shuffleArray(uniqueBank.filter((q) => !pickedIds.has(q.id)));
+    for (const q of restPool) {
+      if (picked.length >= target) break;
+      picked.push(q);
+      pickedIds.add(q.id);
+    }
+  }
+
+  return shuffleArray(picked);
+}

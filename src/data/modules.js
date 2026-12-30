@@ -261,3 +261,7 @@ export const EXAM_DIFFICULTY_TARGETS = {
   Hard: 8,
 };
 
+export const SPRINT_CONFIG = {
+  totalQuestions: 10,
+  secondsPerQuestion: 15,
+};

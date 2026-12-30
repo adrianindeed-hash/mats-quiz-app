@@ -8,11 +8,14 @@ import {
   EXAM_STRATIFIED_QUOTAS,
   EXAM_DIFFICULTY_TARGETS,
   ATS_UNITS,
+  SPRINT_CONFIG,
 } from './data/modules.js';
 import { BANK_TOTAL_COUNT, MODULE_POOL_COUNTS } from './data/bankStats.js';
 import { loadQuestionBank, preloadQuestionBank } from './data/loadQuestionBank.js';
 import {
   buildStratifiedExamQuestions,
+  buildSpeedSprintQuestions,
+  computeStreakStats,
   shuffleArray,
   distributeEqually,
   filterQuestionPool,
@@ -33,6 +36,13 @@ import {
   unlockExamCueAudio,
 } from './utils/examCue.js';
 import {
+  loadPracticeSfxPreference,
+  savePracticeSfxPreference,
+  playCorrectSfx,
+  playWrongSfx,
+  playCompleteSfx,
+} from './utils/soundFx.js';
+import {
   BRIEF_BOOKMARKS_KEY,
   QUESTION_BOOKMARKS_KEY,
   LOCAL_EXAM_HISTORY_LIMIT,
@@ -42,6 +52,9 @@ import {
   loadLocalExamHistory,
   saveLocalExamHistory,
   clearLocalExamHistory,
+  loadSprintBest,
+  saveSprintBest,
+  updateSprintBest,
 } from './utils/localStudy.js';
 import { useTheme } from './hooks/useTheme.js';
 import { usePwaInstall } from './hooks/usePwaInstall.js';
@@ -216,7 +229,7 @@ function applyMistakeUpdates(prevIds, outcomes) {
 }
 
 export default function App() {
-  const { darkMode, toggleTheme } = useTheme();
+  const { theme, darkMode, toggleTheme } = useTheme();
   const {
     isInstalled,
     isOfflineReady,
@@ -238,6 +251,9 @@ export default function App() {
     loadIdList(QUESTION_BOOKMARKS_KEY, QUESTION_ID_RE)
   );
   const [localExamHistory, setLocalExamHistory] = useState(loadLocalExamHistory);
+  const [sprintBest, setSprintBest] = useState(loadSprintBest);
+  const [sprintRecordInfo, setSprintRecordInfo] = useState(null);
+  const [practiceSfxEnabled, setPracticeSfxEnabled] = useState(loadPracticeSfxPreference);
   const [showLocalProgress, setShowLocalProgress] = useState(false);
   const [participant, setParticipant] = useState(loadSavedParticipant);
   const [mistakeIds, setMistakeIds] = useState(loadMistakeIds);
@@ -248,7 +264,7 @@ export default function App() {
   const [configError, setConfigError] = useState('');
   const [startingSession, setStartingSession] = useState(false);
   const [screen, setScreen] = useState(() => (isRekapHash() ? 'admin' : 'welcome')); // 'welcome' | 'exam-briefing' | 'quiz' | 'exam' | 'results' | 'admin'
-  const [quizMode, setQuizMode] = useState('practice'); // 'exam' | 'practice'
+  const [quizMode, setQuizMode] = useState('practice'); // 'exam' | 'practice' | 'sprint'
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   // Active session state
@@ -400,6 +416,7 @@ export default function App() {
     setScore(0);
     setAnswerHistory([]);
     setShowExitConfirm(false);
+    setSprintRecordInfo(null);
     setQuizMode(mode);
     setScreen(mode === 'exam' ? 'exam' : 'quiz');
   }, []);
@@ -575,44 +592,81 @@ export default function App() {
     setLocalExamHistory([]);
   }, []);
 
+  const handleTogglePracticeSfx = useCallback(() => {
+    setPracticeSfxEnabled((prev) => {
+      const next = !prev;
+      savePracticeSfxPreference(next);
+      return next;
+    });
+  }, []);
+
+  const handleStartSpeedSprint = useCallback(async () => {
+    if (startingSession) return;
+    setConfigError('');
+    setExamError('');
+    setStartingSession(true);
+    try {
+      const [questionBank] = await Promise.all([loadQuestionBank(), loadQuizScreen()]);
+      const selected = buildSpeedSprintQuestions(questionBank, SPRINT_CONFIG.totalQuestions);
+      if (selected.length > 0) {
+        launchPreparedSession(selected, 'sprint');
+      }
+    } catch {
+      setConfigError('Failed to load question bank. Check your connection and try again.');
+    } finally {
+      setStartingSession(false);
+    }
+  }, [startingSession, launchPreparedSession]);
+
   const handleSelectPracticeAnswer = useCallback(
-    (optIdx, timeSpentMs = 0) => {
+    (optIdx, timeSpentMs = 0, timedOut = false) => {
       if (isAnswered) return;
       const currentQ = activeQuestions[currentIndex];
       if (!currentQ) return;
-      const chosen = currentQ.shuffledOptions[optIdx];
+      const isTimedOut = Boolean(timedOut) || optIdx === null;
+      const chosen = isTimedOut ? null : currentQ.shuffledOptions[optIdx];
       const correctOpt = currentQ.shuffledOptions.find((o) => o.isCorrect);
+      const isCorrect = Boolean(chosen?.isCorrect);
 
-      setSelectedOption(optIdx);
+      setSelectedOption(isTimedOut ? null : optIdx);
       setIsAnswered(true);
-      if (chosen.isCorrect) {
+      if (isCorrect) {
         setScore((prev) => prev + 1);
       }
 
       setMistakeIds((prev) =>
-        applyMistakeUpdates(prev, [{ questionId: currentQ.id, isCorrect: chosen.isCorrect }])
+        applyMistakeUpdates(prev, [{ questionId: currentQ.id, isCorrect }])
       );
 
-      setAnswerHistory((prev) => [
-        ...prev,
-        {
-          questionId: currentQ.id,
-          module: currentQ.module,
-          volume: currentQ.volume,
-          category: currentQ.category,
-          reference: currentQ.reference,
-          difficulty: currentQ.difficulty,
-          question: currentQ.question,
-          selectedText: chosen.text,
-          correctText: correctOpt.text,
-          isCorrect: chosen.isCorrect,
-          timedOut: false,
-          timeSpentMs: Math.max(0, Number(timeSpentMs) || 0),
-          explanation: currentQ.explanation,
-        },
-      ]);
+      const newEntry = {
+        questionId: currentQ.id,
+        module: currentQ.module,
+        volume: currentQ.volume,
+        category: currentQ.category,
+        reference: currentQ.reference,
+        difficulty: currentQ.difficulty,
+        question: currentQ.question,
+        selectedText: chosen ? chosen.text : null,
+        correctText: correctOpt.text,
+        isCorrect,
+        timedOut: isTimedOut,
+        timeSpentMs: Math.max(0, Number(timeSpentMs) || 0),
+        explanation: currentQ.explanation,
+      };
+
+      const nextHistory = [...answerHistory, newEntry];
+      setAnswerHistory(nextHistory);
+
+      if (practiceSfxEnabled) {
+        if (isCorrect) {
+          const { currentStreak } = computeStreakStats(nextHistory);
+          playCorrectSfx(currentStreak);
+        } else {
+          playWrongSfx();
+        }
+      }
     },
-    [isAnswered, activeQuestions, currentIndex]
+    [isAnswered, activeQuestions, currentIndex, answerHistory, practiceSfxEnabled]
   );
 
   const handleNextPracticeQuestion = useCallback(() => {
@@ -621,10 +675,33 @@ export default function App() {
       setSelectedOption(null);
       setIsAnswered(false);
     } else {
+      const total = activeQuestions.length;
+      const scorePct = total > 0 ? Math.round((score / total) * 100) : 0;
+      if (quizMode === 'sprint') {
+        const { bestStreak } = computeStreakStats(answerHistory);
+        const result = updateSprintBest(sprintBest, { scorePct, bestStreak });
+        setSprintBest(result.next);
+        saveSprintBest(result.next);
+        setSprintRecordInfo({
+          isNewBestScore: result.isNewBestScore,
+          isNewBestStreak: result.isNewBestStreak,
+        });
+      }
+      if (practiceSfxEnabled) {
+        playCompleteSfx(scorePct >= EXAM_CONFIG.passingScorePct);
+      }
       setFinalElapsedSeconds(elapsedRef.current);
       setScreen('results');
     }
-  }, [currentIndex, activeQuestions.length]);
+  }, [
+    currentIndex,
+    activeQuestions.length,
+    score,
+    quizMode,
+    answerHistory,
+    sprintBest,
+    practiceSfxEnabled,
+  ]);
 
   const handleExamReady = useCallback(() => {
     examStartedAtRef.current = performance.now();
@@ -723,10 +800,11 @@ export default function App() {
   const allowSecretTap = screen === 'welcome' || screen === 'results';
 
   return (
-    <div className="min-h-screen transition-colors duration-300 font-sans selection:bg-sky-500 selection:text-white bg-[#f8fafc] text-slate-800 dark:bg-[#14171c] dark:text-zinc-200">
+    <div className="min-h-screen app-atmosphere transition-colors duration-300 font-sans selection:bg-sky-500 selection:text-white text-slate-800 dark:text-zinc-200 radar:text-cyan-50">
       {!isExamShellOpen && (
         <Header
           questionCount={BANK_TOTAL_COUNT}
+          theme={theme}
           darkMode={darkMode}
           onToggleTheme={toggleTheme}
           isInstalled={isInstalled}
@@ -805,6 +883,7 @@ export default function App() {
         >
           <ExamModeShell
             isActiveExam={isExamActive}
+            theme={theme}
             darkMode={darkMode}
             onToggleTheme={toggleTheme}
             onExitRequest={handleExitExamShell}
@@ -975,13 +1054,15 @@ export default function App() {
               onStartBookmarkedDrill={handleStartBookmarkedDrill}
               localExamHistory={localExamHistory}
               onOpenLocalProgress={() => setShowLocalProgress(true)}
+              sprintBest={sprintBest}
+              onStartSpeedSprint={handleStartSpeedSprint}
             />
           )}
 
           {screen === 'quiz' && (
             <Suspense
               fallback={
-                <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800 radar:bg-[#0b1824] radar:border-cyan-500/25">
                   Loading practice session...
                 </div>
               }
@@ -999,6 +1080,11 @@ export default function App() {
                 onNextQuestion={handleNextPracticeQuestion}
                 isBookmarked={questionBookmarks.includes(activeQuestions[currentIndex]?.id)}
                 onToggleBookmark={handleToggleQuestionBookmark}
+                answerHistory={answerHistory}
+                isSpeedSprint={quizMode === 'sprint'}
+                secondsPerQuestion={SPRINT_CONFIG.secondsPerQuestion}
+                soundEnabled={practiceSfxEnabled}
+                onToggleSound={handleTogglePracticeSfx}
               />
             </Suspense>
           )}
@@ -1006,7 +1092,7 @@ export default function App() {
           {screen === 'results' && (
             <Suspense
               fallback={
-                <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800">
+                <div className="rounded-2xl border p-8 text-center text-sm text-slate-500 dark:text-zinc-400 bg-white border-slate-200 dark:bg-[#1b1f26] dark:border-zinc-800 radar:bg-[#0b1824] radar:border-cyan-500/25">
                   Loading results summary...
                 </div>
               }
@@ -1018,7 +1104,14 @@ export default function App() {
                 score={score}
                 elapsedSeconds={finalElapsedSeconds}
                 answerHistory={answerHistory}
-                onRetakeSameMix={quizMode === 'exam' ? handleStartExam : handleStartQuiz}
+                sprintRecordInfo={sprintRecordInfo}
+                onRetakeSameMix={
+                  quizMode === 'exam'
+                    ? handleStartExam
+                    : quizMode === 'sprint'
+                      ? handleStartSpeedSprint
+                      : handleStartQuiz
+                }
                 onRetakeMissed={handleRetakeMissed}
                 onChangeConfig={() => setScreen('welcome')}
                 onOpenModuleBrief={handleOpenModuleBrief}

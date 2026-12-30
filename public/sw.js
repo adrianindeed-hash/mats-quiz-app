@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ats-sword-mats-v2026-08-12';
+const CACHE_NAME = 'ats-sword-mats-v2026-08-13';
 const PRECACHE_URLS = [
   '/',
   '/index.html',

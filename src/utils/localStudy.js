@@ -4,6 +4,7 @@ export const BRIEF_BOOKMARKS_KEY = 'ats-sword:brief-bookmarks:v1';
 export const QUESTION_BOOKMARKS_KEY = 'ats-sword:question-bookmarks:v1';
 export const LOCAL_EXAM_HISTORY_KEY = 'ats-sword:local-exam-history:v1';
 export const LOCAL_EXAM_HISTORY_LIMIT = 20;
+export const SPRINT_BEST_KEY = 'ats-sword:sprint-best:v1';
 
 export function toggleIdInList(list, id) {
   if (typeof id !== 'string' || !id.trim()) {
@@ -198,3 +199,58 @@ export function summarizeLocalExamHistory(records, passingScorePct = 75) {
     topWeakModules,
   };
 }
+
+export function loadSprintBest() {
+  const defaults = { bestScorePct: 0, bestStreak: 0, attempts: 0 };
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return defaults;
+    const raw = window.localStorage.getItem(SPRINT_BEST_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      bestScorePct: Math.max(0, Math.min(100, Math.round(Number(parsed?.bestScorePct) || 0))),
+      bestStreak: Math.max(0, Math.round(Number(parsed?.bestStreak) || 0)),
+      attempts: Math.max(0, Math.round(Number(parsed?.attempts) || 0)),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveSprintBest(record) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(
+      SPRINT_BEST_KEY,
+      JSON.stringify({
+        bestScorePct: Math.max(0, Math.min(100, Math.round(Number(record?.bestScorePct) || 0))),
+        bestStreak: Math.max(0, Math.round(Number(record?.bestStreak) || 0)),
+        attempts: Math.max(0, Math.round(Number(record?.attempts) || 0)),
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function updateSprintBest(prev, { scorePct = 0, bestStreak = 0 } = {}) {
+  const prevAttempts = Math.max(0, Math.round(Number(prev?.attempts) || 0));
+  const prevScore = Math.max(0, Math.min(100, Math.round(Number(prev?.bestScorePct) || 0)));
+  const prevStreak = Math.max(0, Math.round(Number(prev?.bestStreak) || 0));
+  const safeScore = Math.max(0, Math.min(100, Math.round(Number(scorePct) || 0)));
+  const safeStreak = Math.max(0, Math.round(Number(bestStreak) || 0));
+
+  const isNewBestScore = prevAttempts === 0 ? safeScore > 0 : safeScore > prevScore;
+  const isNewBestStreak = prevAttempts === 0 ? safeStreak > 0 : safeStreak > prevStreak;
+
+  return {
+    next: {
+      bestScorePct: Math.max(prevScore, safeScore),
+      bestStreak: Math.max(prevStreak, safeStreak),
+      attempts: prevAttempts + 1,
+    },
+    isNewBestScore,
+    isNewBestStreak,
+  };
+}
+

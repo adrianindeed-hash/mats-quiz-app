@@ -1,8 +1,12 @@
 (function () {
   try {
-    if (window.localStorage.getItem('ats-sword:theme:v1') === 'dark') {
+    var saved = window.localStorage.getItem('ats-sword:theme:v1');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (saved === 'radar') {
+      document.documentElement.classList.add('dark', 'radar');
+      if (meta) meta.setAttribute('content', '#061019');
+    } else if (saved === 'dark') {
       document.documentElement.classList.add('dark');
-      var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', '#14171c');
     }
   } catch {

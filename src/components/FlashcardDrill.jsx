@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { MATS_FLASHCARDS } from '../data/flashcards.js';
 import { MATS_MODULES } from '../data/modules.js';
+import { getModuleTheme } from '../utils/moduleTheme.js';
 
 const ALL_UNITS = ['TWR', 'APP', 'ACC'];
 const CARDS_BY_ID = new Map(MATS_FLASHCARDS.map((card) => [card.id, card]));
@@ -315,110 +316,123 @@ export default function FlashcardDrill({ unitFilter = 'ALL', onClose }) {
       )}
 
       {/* Interactive 3D Flip Card */}
-      {currentCard && (
-        <div className="space-y-4">
-          <div className="flashcard-scene max-w-2xl mx-auto">
-            <button
-              type="button"
-              onClick={handleFlip}
-              aria-label={
-                sessionState.flipped
-                  ? 'Flip flashcard back to question'
-                  : 'Flip flashcard to reveal answer'
-              }
-              className="block w-full text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-2xl"
-            >
-              <div className={`flashcard-inner ${sessionState.flipped ? 'is-flipped' : ''}`}>
-                {/* Front Face */}
-                <div className="flashcard-face min-h-[260px] sm:min-h-[280px] rounded-2xl border-2 p-6 sm:p-8 flex flex-col justify-between bg-white border-sky-200/90 shadow-lg shadow-slate-200/50 dark:bg-[#1b1f26] dark:border-sky-500/35 dark:shadow-xl dark:shadow-black/30">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30">
-                        {currentCard.module}
+      {currentCard && (() => {
+        const cardTheme = getModuleTheme(currentCard.module);
+        return (
+          <div className="space-y-4">
+            <div className="flashcard-scene max-w-2xl mx-auto">
+              <button
+                type="button"
+                onClick={handleFlip}
+                aria-label={
+                  sessionState.flipped
+                    ? 'Flip flashcard back to question'
+                    : 'Flip flashcard to reveal answer'
+                }
+                className="block w-full text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-2xl"
+              >
+                <div className={`flashcard-inner ${sessionState.flipped ? 'is-flipped' : ''}`}>
+                  {/* Front Face */}
+                  <div className="flashcard-face overflow-hidden min-h-[260px] sm:min-h-[280px] rounded-2xl border-2 flex flex-col justify-between bg-white border-slate-200/90 shadow-lg shadow-slate-200/50 dark:bg-[#1b1f26] dark:border-zinc-700/80 dark:shadow-xl dark:shadow-black/30 radar:bg-[#0b1824] radar:border-cyan-500/30">
+                    <div className={`h-1.5 w-full bg-gradient-to-r ${cardTheme.topStripe}`} />
+                    <div className="flex-1 p-6 sm:p-8 flex flex-col justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${cardTheme.badge}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${cardTheme.dot}`} />
+                            {currentCard.module}
+                          </span>
+                          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
+                            {currentCard.category}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {currentCard.units.map((u) => (
+                            <span
+                              key={u}
+                              className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full border ${unitBadgeTone(u)}`}
+                            >
+                              {u}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="py-6 text-center space-y-3">
+                        <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500 radar:text-cyan-200/60">
+                          <Sparkles className="w-3 h-3" />
+                          <span>Refleks ATC</span>
+                        </div>
+                        <p className="text-lg sm:text-xl font-extrabold leading-snug text-slate-900 dark:text-zinc-100 radar:text-cyan-50">
+                          {currentCard.front}
+                        </p>
+                      </div>
+
+                      <p className="text-center text-[11px] font-semibold text-slate-400 dark:text-zinc-500 radar:text-cyan-200/55">
+                        Klik kartu atau tekan{' '}
+                        <kbd className="font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 radar:bg-[#0f2232] radar:text-cyan-200">
+                          Space
+                        </kbd>{' '}
+                        untuk balik
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Back Face */}
+                  <div className="flashcard-face flashcard-back min-h-[260px] sm:min-h-[280px] rounded-2xl border-2 p-6 sm:p-8 flex flex-col justify-between bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/60 border-emerald-300 shadow-lg shadow-emerald-500/10 dark:from-emerald-950/35 dark:via-[#1b1f26] dark:to-sky-950/25 dark:border-emerald-500/45 dark:shadow-xl dark:shadow-black/30 radar:from-emerald-950/45 radar:via-[#0b1824] radar:to-cyan-950/35 radar:border-emerald-400/50">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40">
+                        Jawaban Inti
                       </span>
-                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
-                        {currentCard.category}
+                      <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30 radar:bg-cyan-500/15 radar:text-cyan-200 radar:border-cyan-400/35">
+                        {currentCard.reference}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {currentCard.units.map((u) => (
-                        <span
-                          key={u}
-                          className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full border ${unitBadgeTone(u)}`}
+
+                    <div className="py-4 space-y-2 text-left">
+                      {answerLines.map((line, idx) => (
+                        <p
+                          key={idx}
+                          className="text-sm sm:text-base font-semibold leading-relaxed text-slate-800 dark:text-zinc-100 radar:text-cyan-50"
                         >
-                          {u}
-                        </span>
+                          {line}
+                        </p>
                       ))}
                     </div>
-                  </div>
 
-                  <div className="py-6 text-center space-y-3">
-                    <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">
-                      <Sparkles className="w-3 h-3" />
-                      <span>Refleks ATC</span>
-                    </div>
-                    <p className="text-lg sm:text-xl font-extrabold leading-snug text-slate-900 dark:text-zinc-100">
-                      {currentCard.front}
+                    <p className="text-center text-[11px] font-semibold text-slate-400 dark:text-zinc-500 radar:text-cyan-200/55">
+                      Pilih <strong>Ulangi (1)</strong> atau <strong>Sudah Hafal (2)</strong> di bawah
                     </p>
                   </div>
-
-                  <p className="text-center text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
-                    Klik kartu atau tekan <kbd className="font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">Space</kbd> untuk balik
-                  </p>
                 </div>
+              </button>
+            </div>
 
-                {/* Back Face */}
-                <div className="flashcard-face flashcard-back min-h-[260px] sm:min-h-[280px] rounded-2xl border-2 p-6 sm:p-8 flex flex-col justify-between bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/60 border-emerald-300 shadow-lg shadow-emerald-500/10 dark:from-emerald-950/35 dark:via-[#1b1f26] dark:to-sky-950/25 dark:border-emerald-500/45 dark:shadow-xl dark:shadow-black/30">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40">
-                      Jawaban Inti
-                    </span>
-                    <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30">
-                      {currentCard.reference}
-                    </span>
-                  </div>
+            {/* Action Controls */}
+            <div className="max-w-2xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleReviewAgain}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 text-xs sm:text-sm font-bold transition-all bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/10 dark:border-amber-500/40 dark:text-amber-300 dark:hover:bg-amber-500/20 cursor-pointer"
+              >
+                <Repeat2 className="w-4 h-4" />
+                <span>Ulangi (← / 1)</span>
+              </button>
 
-                  <div className="py-4 space-y-2 text-left">
-                    {answerLines.map((line, idx) => (
-                      <p
-                        key={idx}
-                        className="text-sm sm:text-base font-semibold leading-relaxed text-slate-800 dark:text-zinc-100"
-                      >
-                        {line}
-                      </p>
-                    ))}
-                  </div>
-
-                  <p className="text-center text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
-                    Pilih <strong>Ulangi (1)</strong> atau <strong>Sudah Hafal (2)</strong> di bawah
-                  </p>
-                </div>
-              </div>
-            </button>
+              <button
+                type="button"
+                onClick={handleMastered}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Sudah Hafal (→ / 2)</span>
+              </button>
+            </div>
           </div>
-
-          {/* Action Controls */}
-          <div className="max-w-2xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleReviewAgain}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 text-xs sm:text-sm font-bold transition-all bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/10 dark:border-amber-500/40 dark:text-amber-300 dark:hover:bg-amber-500/20 cursor-pointer"
-            >
-              <Repeat2 className="w-4 h-4" />
-              <span>Ulangi (← / 1)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleMastered}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Sudah Hafal (→ / 2)</span>
-            </button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

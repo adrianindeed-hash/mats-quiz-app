@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { summarizeLocalExamHistory } from '../utils/localStudy.js';
 import { formatSeconds } from '../utils/quiz.js';
+import { getModuleTheme } from '../utils/moduleTheme.js';
 import { EXAM_CONFIG } from '../data/modules.js';
 
 function formatAttemptDate(iso) {
@@ -70,9 +71,9 @@ export default function LocalProgressModal({
       aria-labelledby="local-progress-title"
       onClick={handleBackdropClick}
     >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border bg-white border-slate-200 shadow-2xl dark:bg-[#1b1f26] dark:border-zinc-800 overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border bg-white border-slate-200 shadow-2xl dark:bg-[#1b1f26] dark:border-zinc-800 radar:bg-[#0b1824] radar:border-cyan-500/30 overflow-hidden">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200/80 dark:border-zinc-800 shrink-0">
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200/80 dark:border-zinc-800 radar:border-cyan-500/20 shrink-0">
           <div>
             <h2
               id="local-progress-title"
@@ -245,9 +246,10 @@ export default function LocalProgressModal({
                         className="rounded-xl border p-3 bg-amber-50/60 border-amber-200/80 dark:bg-amber-500/8 dark:border-amber-500/30 flex flex-col justify-between gap-2"
                       >
                         <div>
-                          <div className="text-xs font-bold text-slate-900 dark:text-zinc-100">
-                            {mod.shortLabel}
-                          </div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 radar:text-cyan-50 flex items-center gap-1.5">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${getModuleTheme(mod.id).dot}`} />
+                          <span>{mod.shortLabel}</span>
+                        </div>
                           <div className="text-[11px] font-mono text-slate-600 dark:text-zinc-400 mt-0.5">
                             {mod.wrong} salah • Akurasi {mod.accuracyPct}%
                           </div>

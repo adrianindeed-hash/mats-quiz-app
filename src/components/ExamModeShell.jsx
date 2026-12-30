@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Maximize2, Minimize2, Sun, Moon } from 'lucide-react';
+import { ArrowLeft, Maximize2, Minimize2, Sun, Moon, Radio } from 'lucide-react';
 
 function isFullscreenSupported() {
   if (typeof document === 'undefined') return false;
@@ -13,6 +13,7 @@ function getFullscreenElement() {
 
 export default function ExamModeShell({
   isActiveExam = false,
+  theme,
   darkMode,
   onToggleTheme,
   onExitRequest,
@@ -20,6 +21,7 @@ export default function ExamModeShell({
 }) {
   const [canFullscreen] = useState(isFullscreenSupported);
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(getFullscreenElement()));
+  const resolvedTheme = theme || (darkMode ? 'dark' : 'light');
 
   useEffect(() => {
     const syncFullscreen = () => {
@@ -79,18 +81,18 @@ export default function ExamModeShell({
       </div>
 
       {/* Minimalist Exam Top Bar */}
-      <header className="print:hidden sticky top-0 z-30 border-b backdrop-blur-md bg-white/95 border-slate-200/90 dark:bg-[#14171c]/95 dark:border-zinc-800">
+      <header className="print:hidden sticky top-0 z-30 border-b backdrop-blur-md bg-white/95 border-slate-200/90 dark:bg-[#14171c]/95 dark:border-zinc-800 radar:bg-[#081521]/92 radar:border-cyan-500/20">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onExitRequest}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors bg-transparent border-slate-200/90 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors bg-transparent border-slate-200/90 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100 radar:border-cyan-500/25 radar:text-cyan-100 radar:hover:bg-cyan-500/10 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Keluar Mode Ujian</span>
           </button>
 
-          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider bg-slate-50 border-slate-200/90 text-slate-700 dark:bg-[#1d2129] dark:border-zinc-800 dark:text-zinc-200">
+          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider bg-slate-50 border-slate-200/90 text-slate-700 dark:bg-[#1d2129] dark:border-zinc-800 dark:text-zinc-200 radar:bg-[#0b1824] radar:border-cyan-500/30 radar:text-cyan-100">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
@@ -105,7 +107,7 @@ export default function ExamModeShell({
                 onClick={handleToggleFullscreen}
                 aria-label={isFullscreen ? 'Keluar layar penuh' : 'Aktifkan layar penuh'}
                 title={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh (Fullscreen)'}
-                className="p-2 rounded-xl border transition-colors bg-white border-slate-200/90 text-slate-600 hover:bg-slate-100 dark:bg-[#1e222a] dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-[#252a34] cursor-pointer"
+                className="p-2 rounded-xl border transition-colors bg-white border-slate-200/90 text-slate-600 hover:bg-slate-100 dark:bg-[#1e222a] dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-[#252a34] radar:bg-[#0a1d2c] radar:border-cyan-500/30 radar:text-cyan-200 radar:hover:bg-[#0f293c] cursor-pointer"
               >
                 {isFullscreen ? (
                   <Minimize2 className="w-4 h-4" />
@@ -118,11 +120,35 @@ export default function ExamModeShell({
             <button
               type="button"
               onClick={onToggleTheme}
-              aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="p-2 rounded-xl border transition-colors bg-white border-slate-200/90 text-slate-600 hover:bg-slate-100 dark:bg-[#1e222a] dark:border-zinc-800 dark:text-amber-300 dark:hover:bg-[#252a34] cursor-pointer"
+              aria-label={
+                resolvedTheme === 'radar'
+                  ? 'Theme: Radar Night — switch to Light'
+                  : resolvedTheme === 'dark'
+                    ? 'Theme: Dark — switch to Radar Night'
+                    : 'Theme: Light — switch to Dark'
+              }
+              title={
+                resolvedTheme === 'radar'
+                  ? 'Theme: Radar Night — switch to Light'
+                  : resolvedTheme === 'dark'
+                    ? 'Theme: Dark — switch to Radar Night'
+                    : 'Theme: Light — switch to Dark'
+              }
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                resolvedTheme === 'radar'
+                  ? 'bg-[#0a1d2c] border-cyan-500/45 text-emerald-300 hover:bg-[#0f293c]'
+                  : resolvedTheme === 'dark'
+                    ? 'bg-[#1e222a] border-zinc-800 text-amber-300 hover:bg-[#252a34]'
+                    : 'bg-white border-slate-200/90 text-amber-500 hover:bg-slate-100'
+              }`}
             >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {resolvedTheme === 'radar' ? (
+                <Radio className="w-4 h-4" />
+              ) : resolvedTheme === 'dark' ? (
+                <Moon className="w-4 h-4" />
+              ) : (
+                <Sun className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>

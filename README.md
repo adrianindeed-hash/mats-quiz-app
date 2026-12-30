@@ -17,17 +17,19 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 - **Coupled 100%-Invariant Sliders:** Menaikkan bobot salah satu modul otomatis menurunkan modul aktif lain secara proporsional sehingga total selalu tepat **100%**. Jika hanya 1 modul aktif, slider terkunci di `100%`.
 - **Preset Dokumen & Unit Rating ATC:** Selain `All MATS (7)`, `Part 3 Only (Vol. I–V)`, `Ops Core (Vol. II–V)`, dan `Equal Split`, tersedia preset operasional **`TWR Focus`**, **`APP Focus`**, dan **`ACC Focus`**.
 - **Personal Mistake Bank & Bookmark Soal `★` (Lokal):** Soal yang pernah salah tersimpan lokal (`ats-sword:mistake-bank:v1`) dan soal dapat ditandai saat latihan dengan tombol **`★ Tandai`** (`ats-sword:question-bookmarks:v1`) untuk diulang via **`Drill Mistakes`** atau **`Drill Bookmarked`**.
+- **Identitas Warna 7 Modul, Gamifikasi & Audio Opsional:** Setiap modul (`Part 1`–`Vol. V`) memiliki warna unik yang konsisten di tab, slider, kartu soal, **Flashcard Kilat**, bar distribusi 100% bertumpuk, dan kartu analisis hasil. Saat latihan tersedia **Live Streak Counter (`🔥`)**, **Segmented Answer Dots**, animasi halus (*pop/shake/enter*), lencana huruf `A/B/C/D` pastel, serta tombol suara chime opsional (`Volume2`/`VolumeX`).
+- **Speed Sprint (`10Q × 15s`):** Mode pemanasan cepat lintas semua 7 modul MATS dengan **Circular SVG Countdown Ring (15 detik)**, feedback instan, Live Streak, serta catatan **Best Score & Best Streak lokal** (`ats-sword:sprint-best:v1`).
 - **Progres Saya (Lokal di Perangkat):** Ringkasan riwayat ujian pribadi (`ats-sword:local-exam-history:v1`) menampilkan grafik tren skor hingga 10 percobaan terakhir, rata-rata waktu jawab, dan 3 modul paling sering salah dengan pintasan `Review di Brief →`.
 - Tombol pintas **`Brief`** di setiap kartu modul untuk langsung membuka ringkasan **MATS Brief** modul terkait.
 - Filter tingkat kesulitan (`All Levels`, `Easy`, `Medium`, `Hard`), filter **Apr/Aug 2026 Amendments Only** (30 soal), pilihan sesi `10 / 20 / 30 / 50 / 100`, toggle **Auto-Advance (5s)**, dan pintasan keyboard (`A–D` / `1–4`, `Enter` / `→`).
 
 ### 3. Exam Mode (Immersive Focused Shell • 50 Soal • 15 Detik / Soal • Anti-Repeat)
-- **Ruang Ujian Fokus (`ExamModeShell`):** Saat masuk ke **Exam Mode**, navigasi utama & tab disembunyikan dan berganti ke bar atas minimalis (**`← Keluar Mode Ujian`** di kiri atas, badge **`EXAM MODE • BLIND ASSESSMENT`** di tengah, serta toggle **Dark/Light** dan **Fullscreen opsional** di kanan atas jika didukung browser).
+- **Ruang Ujian Fokus (`ExamModeShell`):** Saat masuk ke **Exam Mode**, navigasi utama & tab disembunyikan dan berganti ke bar atas minimalis (**`← Keluar Mode Ujian`** di kiri atas, badge **`EXAM MODE • BLIND ASSESSMENT`** di tengah, serta toggle tema **Light / Dark / Radar Night** dan **Fullscreen opsional** di kanan atas jika didukung browser).
 - **Briefing Aturan & Persetujuan (`ExamBriefing`):** Menampilkan 4 kartu aturan ujian beranimasi, input identitas peserta (**Nama Lengkap**, **Unit Dinas** `TWR`/`APP`/`ACC`, opsional **Cabang / Lokasi**), toggle **Audio/Haptic Cue** halus *(default OFF)*, serta checkbox persetujuan wajib **`"Saya siap & memahami aturan ujian"`** sebelum tombol **`Mulai Ujian`** aktif.
 - **Layar Siap-Siap (`3-2-1` Countdown):** Sebelum timer 15 detik Soal #1 berjalan, tampil hitung mundur 3 detik dengan tombol **`Mulai Sekarang`** (`Enter` / `Space`) sehingga peserta tidak kehilangan detik awal.
 - **50 Soal Double-Stratified Random:** Seimbang di seluruh 7 modul MATS (`Part 1: 3`, `Part 2: 3`, `Vol. I: 6`, `Vol. II: 12`, `Vol. III: 9`, `Vol. IV: 8`, `Vol. V: 9`) **dan** proporsi tingkat kesulitan (`Easy: 21`, `Medium: 21`, `Hard: 8`), dengan **Anti-Repeat Memory** (`localStorage`, kapasitas 50 soal terakhir memprioritaskan soal yang belum pernah muncul).
-- **Blind Scoring & Proteksi Ujian:** Tidak ada tombol unduh kunci jawaban di header peserta; klik jawaban langsung mengunci secara netral; seleksi teks, copy, dan context-menu dinonaktifkan; peringatan `beforeunload` dan konfirmasi keluar mencegah kehilangan progres tak sengaja; perpindahan tab/aplikasi dicatat secara senyap setelah hitung mundur selesai.
-- **Hasil, Learning Loop & Cetak PDF:** Skor, status lulus (≥75%), timeout, rata-rata waktu jawab, **akurasi per tingkat kesulitan (`Easy / Medium / Hard`)**, sorotan **Part/Volume dengan kesalahan terbanyak** lengkap dengan tombol 1-klik **`Review [Modul] in MATS Brief`**, pintasan `Brief →` di setiap kartu modul yang salah, review referensi klausul MATS, serta tombol **Print / PDF**.
+- **Blind Scoring, Circular Timer & Proteksi Ujian:** Dilengkapi **Circular SVG Countdown Ring** yang bergeser warna `Sky → Amber (≤5s) → Rose (≤3s)` dan aksen warna modul; tanpa skor/streak/bookmark/kunci jawaban; klik jawaban langsung mengunci secara netral; seleksi teks, copy, dan context-menu dinonaktifkan; peringatan `beforeunload` dan konfirmasi keluar mencegah kehilangan progres tak sengaja; perpindahan tab/aplikasi dicatat secara senyap setelah hitung mundur selesai.
+- **Hasil, Radial Score Gauge, Confetti & Learning Loop:** **Animated SVG Radial Score Gauge**, **Confetti Burst** ringan saat lulus (**≥75%**), **ATC Proficiency Tier Badge** (*Senior Check Controller*, *Cleared for Ops • Proficient*, *Sector Review Advised*, *MATS Brief Refresh*), *Best Streak* (Practice/Sprint), akurasi per tingkat kesulitan, bar akurasi per modul berwarna, sorotan **Part/Volume dengan kesalahan terbanyak** lengkap dengan tombol **`Review [Modul] in MATS Brief`**, review referensi klausul MATS, serta tombol **Print / PDF**.
 - **Silent Cloud Auto-Save:** Hasil dikirim diam-diam ke **Vercel Private Blob** via `fetch(..., { keepalive: true })` dengan antrean retry offline (`localStorage`) dan `clientSubmissionId` idempoten (tanpa notifikasi UI kepada peserta).
 
 ### 4. Dashboard Admin Rekap Tersembunyi (Dilindungi `EXAM_ADMIN_KEY`)
@@ -41,11 +43,11 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
   - Filter **Unit**, **Rentang Tanggal / Periode**, pencarian **Nama / Cabang**, dan toggle **Percobaan Pertama Saja (`Attempt #1`)**.
   - Kolom **`Attempt #`** & **`Tab Switch`** di tabel peserta, modal detail jawaban lengkap dengan pembahasan, **Hapus Batch (checkbox)**, **Print / PDF**, **Export CSV**, dan **Export JSON**.
 
-### 5. PWA, Keamanan & Dark Mode
-- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-12`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
+### 5. PWA, Keamanan & Tema Aviasi (`Light / Dark / Radar Night`)
+- Service Worker [`public/sw.js`](public/sw.js) (`ats-sword-mats-v2026-08-13`) mem-bypass seluruh request `/api/*` dan `/_vercel/*` serta menampilkan toast **"Versi baru MATS Prep tersedia — Muat Ulang"** saat rilis baru siap (tidak pernah memaksa reload di tengah sesi ujian/latihan).
 - Header CSP ketat (`object-src 'none'`, `upgrade-insecure-requests`), `Cache-Control: no-store` untuk `/api/*`, `/sw.js`, dan `/manifest.json` di [`vercel.json`](vercel.json), serta **Vercel Firewall aktif** (1 aturan terpadu batas Hobby: `30 req / 1 mnt` per IP, `HTTP 429` pada `/api/exam-results`).
-- Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `FlashcardDrill`, `LocalProgressModal`, `ExamModeShell`, `ExamBriefing`, `QuizScreen`, `ExamScreen`, `ResultsScreen`, `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
-- Dark Mode Tailwind v4 tanpa kedipan tema saat muat halaman via [`public/theme-init.js`](public/theme-init.js).
+- Code-splitting Vite 8 / Rolldown dengan lazy-loading untuk `question-bank`, `FlashcardDrill`, `LocalProgressModal`, `ExamModeShell`, `ExamBriefing`, `QuizScreen`, `ExamScreen`, `ResultsScreen` (termasuk `ConfettiBurst`), `InstallModal`, `MatsBrief`, dan `AdminDashboard` agar halaman awal tetap ringan.
+- **3 Preset Tema (`Light`, `Dark`, `Radar Night`)** + latar atmosfer aviasi halus (radial mesh & grid koordinat tipis) tanpa kedipan saat muat halaman via [`public/theme-init.js`](public/theme-init.js).
 
 ## Bank Soal 100 Pertanyaan Inti (ATC & AirNav Indonesia)
 
@@ -70,12 +72,12 @@ Aplikasi kuis & ujian interaktif **offline-first (PWA)** untuk **Manual of Air T
 │   └── examServer.js          # Validasi, origin check, timing-safe auth, attempt numbering, agregasi & batch safety
 ├── public/                    # Ikon PWA SVG/PNG, og-image.png, theme-init.js, manifest.json, sw.js
 ├── src/
-│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), FlashcardDrill (lazy), LocalProgressModal (lazy), ExamModeShell (lazy), ExamBriefing (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal (lazy)
+│   ├── components/            # Header (stealth tap), ConfigScreen, MatsBrief (lazy), FlashcardDrill (lazy), LocalProgressModal (lazy), ConfettiBurst (lazy via ResultsScreen), ExamModeShell (lazy), ExamBriefing (lazy), ExamScreen, QuizScreen, QuizTimer, ResultsScreen, AdminDashboard (lazy), InstallModal (lazy)
 │   ├── data/                  # modules.js, bankStats.js, loadQuestionBank.js, brief.js (73 cards), flashcards.js (30 cards), part1–2, part3Vol1–5, index.js
-│   ├── hooks/                 # useTheme.js, usePwaInstall.js
-│   ├── utils/                 # quiz.js (balanced sliders, double-stratified anti-repeat exam, analytics, CSV), localStudy.js (bookmarks & local exam history), examCue.js, examSync.js
+│   ├── hooks/                 # useTheme.js (Light/Dark/Radar Night), usePwaInstall.js
+│   ├── utils/                 # moduleTheme.js, soundFx.js, quiz.js (balanced sliders, double-stratified anti-repeat exam, Speed Sprint, streaks, analytics, CSV), localStudy.js (bookmarks, local exam history, sprint best), examCue.js, examSync.js
 │   ├── App.jsx
-│   ├── index.css              # Tailwind v4 Dark Mode + exam & 3D flashcard animations + @media print rules
+│   ├── index.css              # Tailwind v4 Dark + Radar Night variants, atmosphere mesh, micro-animations & @media print rules
 │   └── main.jsx               # Entry point + @vercel/analytics (prod only)
 ├── tests/
 │   ├── examApi.test.js
